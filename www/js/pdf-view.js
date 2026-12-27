@@ -1,0 +1,177 @@
+/* ==========================================================
+   pdf-view.js — 论文 PDF 阅读
+   - PDF.js 连续滚动渲染（IntersectionObserver 懒加载）
+   - 适宽缩放 ±、页码指示、阅读位置记忆
+   - 暗色反色滤镜（黑主题自动开启，可手动切换）
+   ========================================================== */
+
+const PdfView = (() => {
+  let pdf = null, doc = null, cont = null;
+  let pageEls = [], aspect = 1, baseW = 612, zoom = 1;
+  let io = null, cur = 0, saveT = 0, invertOverride = null, resizeT = 0;
+
+  function available() { return !!window.pdfjsLib; }
+
+  function el() { return cont || (cont = document.getElementById('pdf-container')); }
+
+  function scale() { return (el().clientWidth - 16) / baseW * zoom; }
+
+  async function open(d) {
+    doc = d; invertOverride = null; zoom = 1; cur = 0;
+    const c = el();
+    c.innerHTML = ''; pageEls = [];
+
+    if (!available()) {
+      c.innerHTML = '<p class="pdf-missing">PDF 组件未加载，无法打开此文件</p>';
+      return;
+    }
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'js/lib/pdfjs/pdf.worker.min.js';
+
+    try {
+      const data = d.data instanceof ArrayBuffer ? d.data.slice(0) : d.data;
+      pdf = await window.pdfjsLib.getDocument({
+        data,
+        cMapUrl: 'js/lib/pdfjs/cmaps/', cMapPacked: true,
+        standardFontDataUrl: 'js/lib/pdfjs/standard_fonts/'
+      }).promise;
+    } catch (err) {
+      c.innerHTML = '<p class="pdf-missing">无法打开该 PDF：' + esc(String(err && err.message || err)) + '</p>';
+      return;
+    }
+
+    const p1 = await pdf.getPage(1);
+    const vp1 = p1.getViewport({ scale: 1 });
+    baseW = vp1.width; aspect = vp1.height / vp1.width;
+
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const ph = document.createElement('div');
+      ph.className = 'pdf-page';
+      ph.dataset.page = i;
+      c.appendChild(ph);
+      pageEls.push(ph);
+    }
+    layout();
+
+    io = new IntersectionObserver(entries => {
+      entries.forEach(en => { if (en.isIntersecting) render(+en.target.dataset.page); });
+    }, { rootMargin: '1000px 0px' });
+    pageEls.forEach(p => io.observe(p));
+
+    applyInvert();
+
+    const pos = Store.pos(d.id) || {};
+    if (pos.pdfPage && pos.pdfPage > 1 && !pos.pdfScroll) jump(pos.pdfPage);
+    else if (pos.pdfScroll) requestAnimationFrame(() => scrollTo(0, pos.pdfScroll));
+    updateLabel();
+  }
+
+  function layout() {
+    const w = Math.max(200, el().clientWidth - 16);
+    const h = w * aspect;
+    pageEls.forEach(p => {
+      p.style.width = w + 'px';
+      p.style.height = h + 'px';
+      p.dataset.rendered = '';
+      p.innerHTML = '';
+    });
+  }
+
+  async function render(i) {
+    const ph = pageEls[i - 1];
+    if (!pdf || !ph || ph.dataset.rendered) return;
+    ph.dataset.rendered = '1';
+    try {
+      const page = await pdf.getPage(i);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const vp = page.getViewport({ scale: scale() * dpr });
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.floor(vp.width));
+      cv.height = Math.max(1, Math.floor(vp.height));
+      ph.appendChild(cv);
+      await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
+    } catch (e) { ph.dataset.rendered = ''; }
+  }
+
+  function setZoom(z) {
+    const old = zoom;
+    zoom = Math.min(3, Math.max(0.5, z));
+    if (zoom === old && pageEls.length && pageEls[0].firstChild) { updateLabel(); return; }
+    layout();
+    const top = scrollY, bottom = scrollY + innerHeight;
+    pageEls.forEach((p, i) => {
+      const r = p.getBoundingClientRect();
+      const yTop = r.top + scrollY, yBot = yTop + r.height;
+      if (yBot > top - 400 && yTop < bottom + 400) render(i + 1);
+    });
+    updateLabel();
+  }
+
+  function jump(page) {
+    const ph = pageEls[page - 1];
+    if (ph) scrollTo(0, ph.offsetTop - 66);
+  }
+
+  function onScroll() {
+    if (!pdf || (window.App && App.currentView && App.currentView() !== 'pdf')) return;
+    const mid = scrollY + innerHeight * 0.5;
+    let found = 1;
+    for (let i = 0; i < pageEls.length; i++) {
+      const r = pageEls[i].getBoundingClientRect();
+      if (r.top + scrollY <= mid) found = i + 1; else break;
+    }
+    cur = found;
+    updateLabel();
+    if (!saveT) {
+      saveT = setTimeout(() => {
+        saveT = 0;
+        if (doc) Store.setPos(doc.id, { pdfScroll: scrollY, pdfPage: cur, progress: pdf ? cur / pdf.numPages : 0 });
+      }, 700);
+    }
+  }
+
+  function updateLabel() {
+    const lb = document.getElementById('pdf-page-label');
+    if (lb && pdf) lb.textContent = `${cur || 1} / ${pdf.numPages} · ${Math.round(zoom * 100)}%`;
+  }
+
+  function applyInvert() {
+    const want = invertOverride !== null ? invertOverride : Settings.get().theme === 'dark';
+    el().classList.toggle('pdf-dark', !!want);
+  }
+  function toggleInvert() {
+    invertOverride = !el().classList.contains('pdf-dark');
+    applyInvert();
+  }
+  function syncDark() { if (pdf) applyInvert(); }
+
+  function close() {
+    if (io) { io.disconnect(); io = null; }
+    if (pdf) { try { pdf.destroy(); } catch (e) {} }
+    pdf = null; doc = null;
+    el().innerHTML = '';
+    pageEls = [];
+  }
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', () => {
+    if (!pdf) return;
+    clearTimeout(resizeT);
+    resizeT = setTimeout(() => {
+      layout();
+      const top = scrollY, bottom = scrollY + innerHeight;
+      pageEls.forEach((p, i) => {
+        const r = p.getBoundingClientRect();
+        if (r.bottom + scrollY > top - 300 && r.top + scrollY < bottom + 300) render(i + 1);
+      });
+    }, 250);
+  });
+
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+  return {
+    open, close, available,
+    zoomIn: () => setZoom(zoom + 0.25),
+    zoomOut: () => setZoom(zoom - 0.25),
+    toggleInvert, syncDark, curPage: () => cur
+  };
+})();
