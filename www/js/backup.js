@@ -16,7 +16,7 @@ const Backup = (() => {
       const { id, title, type, addedAt, lastOpened } = doc;
       const data = payload(doc);
       items.push({ id, title, type, addedAt, lastOpened, pos: Store.pos(id),
-        length: data.byteLength, hash: await hash(data) });
+        marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
       parts.push(data);
     }
     const header = encoder.encode(JSON.stringify({
@@ -110,6 +110,14 @@ const Backup = (() => {
       while (ids.has(id)) id = crypto.randomUUID();
       ids.add(id);
       const doc = { id, title, type, addedAt, lastOpened, size: length };
+      if (item.marks != null) {
+        check(Array.isArray(item.marks));
+        doc.marks = item.marks.map(m => {
+          check(typeof m.label === 'string' && Number.isFinite(m.y) && m.y >= 0 &&
+            Number.isSafeInteger(m.page) && m.page >= 0 && Number.isSafeInteger(m.offset));
+          return {label:m.label, y:m.y, page:m.page, offset:m.offset};
+        });
+      }
       if (type === 'pdf') doc.data = data;
       else doc.content = decoder.decode(data);
       if (pos) {

@@ -313,3 +313,13 @@ input[type="range"]{ flex:1; max-width:52%; accent-color:var(--accent); }
 #backup-panel label{ display:block; margin:16px 0; }
 #backup-panel #backup-status{ color:var(--accent); overflow-wrap:anywhere; }
 #backup-panel #backup-close{ border-top:1px solid var(--border); color:var(--fg2); }
+
+.tools{ display:flex; gap:5px; flex-wrap:wrap; align-items:center; padding:8px 0; }
+.tools button,#tool-body button{ font:inherit; color:var(--accent); border:0; background:var(--code-bg); border-radius:10px; padding:10px 13px; cursor:pointer; }
+.tools button[aria-pressed=true],#tool-body button.action{ background:var(--accent); color:white; }
+#tool-body input,#tool-body textarea{ min-width:0; flex:1; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:16px; color:var(--fg); background:var(--bg); }
+#tool-body .entry{ display:flex; align-items:center; gap:6px; border-bottom:1px solid var(--border); }
+#tool-body .entry button:first-child{ flex:1; text-align:left; color:var(--fg); background:none; overflow-wrap:anywhere; }
+#tool-body p{ color:var(--fg2); font-size:14px; }
+::highlight(reader-match){ background:#ffc940; color:#252016; }
+@media(max-width:460px){ #topbar .icon-btn{ width:34px; } #topbar{gap:1px;} #pdf-page-label{font-size:11px;white-space:normal;} }

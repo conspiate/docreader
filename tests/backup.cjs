@@ -25,7 +25,7 @@ try{
  await p.evaluate(async data=>{
   Settings.set({theme:'sepia',fontSize:21,focus:true});
   for(const [id,type] of [['a','txt'],['b','md'],['c','pdf']]){
-   let doc={id,type,title:id==='c'?'论文':'同名',size:200,addedAt:Date.now(),lastOpened:0};
+   let doc={id,type,marks:[{y:42,offset:0,label:'书签',page:0}],title:id==='c'?'论文':'同名',size:200,addedAt:Date.now(),lastOpened:0};
    if(type==='pdf')doc.data=Uint8Array.from(data).buffer;
    else doc.content='中文 '+id+'🌻'.repeat(130000);
    await Store.put(doc);Store.setPos(id,{progress:.45,scrollY:800});
@@ -55,6 +55,7 @@ try{
  await q.evaluate(()=>Store.addBatch=window.orig);
  await q.click('#backup-apply');await q.waitForSelector('#backup-save');
  const check=await q.evaluate(async()=>{const docs=await Store.list();return [docs.length,Settings.get().fontSize,Settings.get().theme,(await Store.get('a')).content,Store.pos('a').progress,Store.pos('b').scrollY,Array.from(new Uint8Array((await Store.get('c')).data)),docs.find(d=>d.type==='txt'&&d.id!=='a').content.length]});
+ assert.equal(await q.evaluate(async()=>(await Store.get('b')).marks[0].label),'书签');
  assert(Buffer.from(check[6]).equals(bytes));check[6]=true;console.log(check);assert.deepEqual(check,[5,21,'sepia','原内容',.7,800,true,260004]);
  await choose(buf);assert((await q.textContent('#backup-summary')).includes('新增 0 份'));
  await q.click('#backup-apply');await q.waitForSelector('#backup-save');await q.reload();await q.waitForFunction(()=>window.__app);

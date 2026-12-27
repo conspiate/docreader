@@ -20,7 +20,7 @@
       <button id="btn-import" class="primary-btn" type="button">＋ 导入</button>
     </div>
     <div class="library-tools">
-      <span id="book-count"></span>
+      <span id="book-count"></span><button id="history">最近阅读</button>
       <button type="button" id="backup-open">备份与恢复</button>
     </div>
     <div id="doc-list"></div>
@@ -28,7 +28,7 @@
       <div class="empty-icon">📚</div>
       <p>还没有文档<br>点击右上角「导入」，选择 .md / .txt / .pdf 文件<br>也可以把文件直接拖进页面</p>
     </div>
-    <p class="lib-foot">书库保存在本机 · DocReader 1.0.7</p>
+    <p class="lib-foot">书库保存在本机 · DocReader 1.0.8</p>
   </div>
 
   <!-- ===== 顶部栏（阅读视图共用） ===== -->
@@ -37,7 +37,7 @@
       <svg viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <div id="topbar-title" class="topbar-title"></div>
-    <button id="btn-outline" class="icon-btn" title="目录" type="button">
+    <button id="btn-outline" class="icon-btn" title="目录、搜索与书签" type="button">
       <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h10M4 18h13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <button id="btn-bionic" class="icon-btn txt-btn" title="仿生阅读（英文首字母加粗）" type="button">B</button>
@@ -163,7 +163,8 @@
   <!-- ===== 目录面板 ===== -->
   <div id="sheet-outline" class="sheet">
     <div class="sheet-grip"></div>
-    <div class="sheet-title">目录</div>
+    <nav id="tool-tabs" class="tools"><button data-tool="outline">目录</button><button data-tool="find">搜索</button><button data-tool="marks">书签</button></nav>
+    <div id="tool-body" hidden></div>
     <div id="outline-list"></div>
   </div>
 
@@ -194,6 +195,7 @@
   <script src="js/pdf-view.js"></script>
   <script src="js/paging.js"></script>
   <script src="js/backup.js"></script>
+  <script src="js/tools.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@ const App = (() => {
     els.pdf.hidden = v !== 'pdf';
     els.topbar.hidden = v === 'library';
     const isMd = v === 'reader';
-    $('btn-outline').hidden = !isMd;
+    $('btn-outline').hidden = false;
     $('btn-bionic').hidden = !isMd;
     const isPdf = v === 'pdf';
     $('btn-zoom-out').hidden = !isPdf;
@@ -77,6 +77,7 @@ const App = (() => {
     Paging.invalidate();
     Paging.sync();
     Focus.realign();
+    ReadingTools.redraw();
   }
   function rerender() {
     const y = scrollY;
@@ -118,6 +119,7 @@ const App = (() => {
     if (saveT && current && view === 'reader') savePosition();
     clearTimeout(saveT); saveT = 0;
     if (view === 'pdf') PdfView.close();
+    ReadingTools.clear();
     current = null; currentText = '';
     show('library');
     scrollTo(0, 0);
@@ -148,8 +150,11 @@ const App = (() => {
   }, { passive: true });
 
   /* ---------- 书库 ---------- */
+  let recent = false;
   async function refreshLibrary() {
-    const docs = await Store.list();
+    let docs = await Store.list();
+    if (recent) docs = docs.filter(d => d.lastOpened).sort((a,b) => b.lastOpened - a.lastOpened);
+    $('history').textContent = recent ? '全部文档' : '最近阅读';
     $('book-count').textContent = '共 ' + docs.length + ' 份文档';
     els.list.innerHTML = '';
     docs.forEach(d => {
@@ -182,7 +187,8 @@ const App = (() => {
       item.addEventListener('click', () => openDoc(d.id));
       els.list.appendChild(item);
     });
-    els.empty.hidden = docs.length > 0;
+    els.empty.hidden = docs.length > 0 || recent;
+    if (recent && !docs.length) els.list.textContent = '暂无阅读记录';
   }
 
   /* ---------- 导入 ---------- */
@@ -240,6 +246,7 @@ const App = (() => {
       ? outlineItems.map(o =>
         `<button class="out-item lvl-${o.level}" data-id="${o.id}" type="button">${escHtml(o.text)}</button>`).join('')
       : '<div class="out-empty">本文档没有标题结构</div>';
+    ReadingTools.show(view === 'pdf' ? 'find' : 'outline');
     openSheet('sheet-outline');
   }
 
@@ -250,6 +257,7 @@ const App = (() => {
     Paging.sync();
   }
   function closeSheets() {
+    ReadingTools.cancel();
     $('sheet-mask').classList.remove('open');
     Paging.sync();
     ['sheet-settings', 'sheet-outline'].forEach(s => $(s).classList.remove('open'));
@@ -424,7 +432,7 @@ const App = (() => {
     // 桌面快捷键
     window.addEventListener('keydown', e => {
       if (e.key === 'Escape') { closeSheets(); return; }
-      if (view !== 'reader' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ($('sheet-mask').classList.contains('open') || view !== 'reader' || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key === 'b') Settings.set({ bionic: !Settings.get().bionic });
       if (e.key === 'f') Settings.set({ focus: !Settings.get().focus });
       if (e.key === 't') {
@@ -433,6 +441,8 @@ const App = (() => {
       }
     });
 
+    $('history').onclick = () => { recent = !recent; refreshLibrary(); };
+    ReadingTools.init(() => current, closeSheets, toast);
     Backup.init(refreshLibrary);
     Focus.init();
     Paging.init();

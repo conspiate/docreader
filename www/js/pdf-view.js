@@ -213,7 +213,7 @@ const PdfView = (() => {
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
   return {
-    open, close, available, lineDelta,
+    open, close, available, lineDelta, jump, source: () => pdf,
     zoomIn: () => setZoom(zoom + 0.25),
     zoomOut: () => setZoom(zoom - 0.25),
     toggleInvert, syncDark, curPage: () => cur
