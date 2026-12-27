@@ -329,3 +329,12 @@ input[type="range"]{ flex:1; max-width:52%; accent-color:var(--accent); }
 #tool-body textarea{display:block;width:100%;resize:vertical;}
 #tool-body blockquote{border-left:3px solid #d79c23;margin:10px 0;padding:6px 12px;max-height:115px;overflow:auto;overflow-wrap:anywhere;}
 #tool-body .note-text{white-space:pre-wrap;overflow-wrap:anywhere;}
+
+#read-total{font-size:13px;color:var(--fg2);margin-bottom:12px;}
+#stop-pace{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));right:24px;z-index:55;opacity:.86;}
+#tool-tabs{flex-wrap:nowrap;gap:4px;}
+#tool-tabs button{font-size:14px;flex:1;white-space:nowrap;padding:11px 2px;}
+#tool-body input[type=range]{width:100%;padding:0;accent-color:var(--accent);}
+.epub-chapter + .epub-chapter{margin-top:2em;border-top:1px solid var(--border);}
+.epub-chapter img{display:block;margin:1em auto;height:auto;max-height:85vh;object-fit:contain;}
+.badge.epub{color:var(--accent);border-color:var(--accent);}

@@ -89,6 +89,20 @@ const ReadingTools = (() => {
     if(tab==='find')search(box,doc);
     if(tab==='marks')marks(box,doc);
     if(tab==='notes')notes(box,doc);
+    if(tab==='pace'){
+      Pace.flush();
+      node('p',box,'本篇已读 '+Pace.label(Pace.total(doc.id))+' · 触碰屏幕即可暂停');
+      const label=node('p',box);
+      const slider=node('input',box);
+      slider.type='range';slider.min=8;slider.max=160;slider.step=2;slider.value=Settings.get().speed;
+      slider.setAttribute('aria-label','自动滚动速度');
+      slider.oninput=()=>{label.textContent='每秒 '+slider.value+' 像素';};
+      slider.oninput();
+      button(node('div',box,null,'tools'),'开始滚动',()=>{
+        Settings.set({speed:Number(slider.value)});
+        close();Pace.start();
+      },'action');
+    }
   }
   function search(box,doc){
     const form=node('form',box,null,'tools'),input=node('input',form);

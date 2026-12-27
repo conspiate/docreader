@@ -28,7 +28,7 @@ try{
    let doc={id,type,columns:true,notes:[{quote:'中文',body:'测试',start:0,page:0,time:42,y:0}],marks:[{y:42,offset:0,label:'书签',page:0}],title:id==='c'?'论文':'同名',size:200,addedAt:Date.now(),lastOpened:0};
    if(type==='pdf')doc.data=Uint8Array.from(data).buffer;
    else doc.content='中文 '+id+'🌻'.repeat(130000);
-   await Store.put(doc);Store.setPos(id,{progress:.45,scrollY:800});
+   localStorage.setItem(Pace.key(id),"42123");await Store.put(doc);Store.setPos(id,{progress:.45,scrollY:800});
   }
   await __app.refreshLibrary();
  },Array.from(bytes));
@@ -58,11 +58,28 @@ try{
  assert.equal(await q.evaluate(async()=>(await Store.get('b')).marks[0].label),'书签');
  assert.equal(await q.evaluate(async()=>(await Store.get('b')).notes[0].body),'测试');
  assert.equal(await q.evaluate(async()=>(await Store.get('c')).columns),true);
+ assert.equal(await q.evaluate(()=>Pace.total('b')),42123);
  assert(Buffer.from(check[6]).equals(bytes));check[6]=true;console.log(check);assert.deepEqual(check,[5,21,'sepia','原内容',.7,800,true,260004]);
  await choose(buf);assert((await q.textContent('#backup-summary')).includes('新增 0 份'));
  await q.click('#backup-apply');await q.waitForSelector('#backup-save');await q.reload();await q.waitForFunction(()=>window.__app);
  assert.equal(await q.evaluate(async()=>(await Store.list()).length),5);assert.equal(await q.evaluate(()=>Settings.get().theme),'sepia');
 
+ // 构造早期版本同格式清单，移除新字段并重新计算摘要，检验旧备份兼容性。
+ const prefix=buf.readUInt32BE(0)+36;
+ const meta=JSON.parse(buf.subarray(36,prefix).toString('utf8'));
+ delete meta.settings.speed;
+ for(const item of meta.items){
+   for(const k of ['notes','marks','columns','readMs'])delete item[k];
+   item.id='legacy-'+item.id;item.title='旧版-'+item.title;
+ }
+ const header=Buffer.from(JSON.stringify(meta));
+ const size=Buffer.alloc(4);size.writeUInt32BE(header.length);
+ const legacy=Buffer.concat([size,require('node:crypto').createHash('sha256').update(header).digest(),header,buf.subarray(prefix)]);
+ await q.click('#backup-open');await choose(legacy);await q.check('#backup-prefs');await q.click('#backup-apply');
+ await q.waitForSelector('#backup-save');
+ assert.equal(await q.evaluate(()=>Store.pos('legacy-b').scrollY),800);
+ assert.equal(await q.evaluate(()=>Settings.get().speed),36);
+ console.log('旧版清单恢复通过');
  console.log('备份测试通过');
 } catch(e){console.error(e);process.exitCode=1}finally{await b?.close();server.close()}
 });

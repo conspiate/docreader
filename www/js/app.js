@@ -64,7 +64,10 @@ const App = (() => {
   /* ---------- Markdown / TXT 渲染 ---------- */
   function renderArticle() {
     const dual = document.getElementById('reader-dual');
-    if (current && current.type === 'txt') {
+    if (current?.type === 'epub') {
+      dual.classList.remove('txt-mode');
+      els.content.innerHTML = currentText;
+    } else if (current && current.type === 'txt') {
       dual.classList.add('txt-mode');
       els.content.innerHTML = currentText.split(/\n{2,}/).map(p => '<p>' + escHtml(p) + '</p>').join('');
     } else {
@@ -92,11 +95,20 @@ const App = (() => {
   }
 
   /* ---------- 打开文档 ---------- */
-  async function openDoc(id) {
+  let opening = 0;
+  async function openDoc(id, parsed) {
+    const token=++opening;
     const d = await Store.get(id);
     if (!d) return;
+    let text = d.content || '';
+    if (d.type === 'epub') {
+      try { text = parsed || await Epub.parse(d.data); }
+      catch { toast('无法读取该 EPUB，请检查文件和系统 WebView');return; }
+    }
+    if (token !== opening) return;
     current = d;
-    currentText = d.content || '';
+    currentText = text;
+    Pace.begin(d);
     d.lastOpened = Date.now();
     Store.put(d);
     if (d.type === 'pdf') {
@@ -116,6 +128,7 @@ const App = (() => {
   }
 
   function closeDoc() {
+    opening++; Pace.end();
     if (saveT && current && view === 'reader') savePosition();
     clearTimeout(saveT); saveT = 0;
     if (view === 'pdf') PdfView.close();
@@ -153,6 +166,7 @@ const App = (() => {
   let recent = false;
   async function refreshLibrary() {
     let docs = await Store.list();
+    $('read-total').textContent = '累计阅读 ' + Pace.label(docs.reduce((sum,d)=>sum+Pace.total(d.id),0));
     if (recent) docs = docs.filter(d => d.lastOpened).sort((a,b) => b.lastOpened - a.lastOpened);
     $('history').textContent = recent ? '全部文档' : '最近阅读';
     $('book-count').textContent = '共 ' + docs.length + ' 份文档';
@@ -168,6 +182,7 @@ const App = (() => {
           <div class="doc-meta">
             <span class="badge ${d.type}">${d.type.toUpperCase()}</span>
             <span>${fmtSize(d.size)}</span>
+            ${Pace.total(d.id)>0?'<span>阅读 '+Pace.label(Pace.total(d.id))+'</span>':''}
             <span>${fmtRel(d.lastOpened || d.addedAt)}</span>
             ${pct > 0 ? `<span class="prog"><i style="width:${pct}%"></i></span><span>读到 ${pct}%</span>` : '<span>未读</span>'}
           </div>
@@ -180,6 +195,7 @@ const App = (() => {
         if (confirm(`删除《${d.title}》？`)) {
           await Store.del(d.id);
           Store.clearPos(d.id);
+          localStorage.removeItem(Pace.key(d.id));
           refreshLibrary();
           toast('已删除');
         }
@@ -193,14 +209,14 @@ const App = (() => {
 
   /* ---------- 导入 ---------- */
   async function importFiles(files) {
-    let last = null;
+    let last = null, parsed = null;
     for (const f of files) {
       const ext = (f.name.split('.').pop() || '').toLowerCase();
       const title = f.name.replace(/\.[^.]+$/, '') || f.name;
       let type = null;
       if (['md', 'markdown'].includes(ext)) type = 'md';
       else if (ext === 'txt') type = 'txt';
-      else if (ext === 'pdf') type = 'pdf';
+      else if (ext === 'pdf' || ext === 'epub') type = ext;
       if (!type) { toast('暂不支持该格式：' + f.name); continue; }
       if (type === 'pdf' && !window.pdfjsLib) { toast('PDF 组件未加载，暂无法打开 PDF'); continue; }
       const doc = {
@@ -208,13 +224,20 @@ const App = (() => {
         title, type, size: f.size,
         addedAt: Date.now(), lastOpened: 0
       };
-      if (type === 'pdf') doc.data = await f.arrayBuffer();
+      let candidate = null;
+      if (type === 'epub') {
+        try {
+          doc.data = await f.arrayBuffer();
+          candidate = await Epub.parse(doc.data);
+        } catch (e) { toast(e.message?.includes('WebView')?e.message:'EPUB 损坏、过大或受保护'); continue; }
+      } else if (type === 'pdf') doc.data = await f.arrayBuffer();
       else doc.content = decodeText(await f.arrayBuffer());
-      await Store.put(doc);
-      last = doc;
+      try { await Store.put(doc); }
+      catch { toast('无法保存文档，请检查可用空间'); continue; }
+      last = doc; parsed = candidate;
     }
     await refreshLibrary();
-    if (last) { toast('已导入：' + last.title); openDoc(last.id); }
+    if (last) { toast('已导入：' + last.title); openDoc(last.id,parsed); }
   }
 
   async function importData(name, type, payload) {
@@ -223,7 +246,7 @@ const App = (() => {
       title: name, type, size: payload.length || payload.byteLength,
       addedAt: Date.now(), lastOpened: 0
     };
-    if (type === 'pdf') doc.data = payload; else doc.content = payload;
+    if (type === 'pdf' || type === 'epub') doc.data = payload; else doc.content = payload;
     await Store.put(doc);
     await refreshLibrary();
     await openDoc(doc.id);
@@ -252,6 +275,7 @@ const App = (() => {
 
   /* ---------- 面板 ---------- */
   function openSheet(id) {
+    Pace.stop();
     $('sheet-mask').classList.add('open');
     $(id).classList.add('open');
     Paging.sync();
@@ -342,7 +366,7 @@ const App = (() => {
     '',
     '## 怎么用',
     '',
-    '1. 在书库页点「导入」，选择 `.md` / `.txt` / `.pdf` 文件（支持多选、支持拖拽）。',
+    '1. 在书库页点「导入」，选择 `.epub` / `.md` / `.txt` / `.pdf` 文件（支持多选、支持拖拽）。',
     '2. 阅读页顶部按钮：**目录、仿生 B、行聚焦、主题切换、设置**。',
     '3. 行聚焦的三种玩法：',
     '   - **电脑（默认）**：鼠标指到哪一行，哪一行清晰；',
@@ -350,6 +374,14 @@ const App = (() => {
     '   - **手机·拖动**：在设置里把「聚焦交互」改为「拖动」，用屏幕右缘的细条上下拖，或直接点按正文任意位置。',
     '4. 行聚焦的「聚焦效果」三选一：**淡化**（周围变淡）、**模糊**（周围变糊）、**只加粗**（只加深当前行，周围完全不动）；清晰带宽度 1/2/3 三档，实际高度约为档位 × 1.5 行。',
     '5. 顶部「B」按钮一键开关仿生阅读；强度在设置里可调（轻/标准/强）。',
+    '',
+    '## 阅读工具',
+    '',
+    '- 轻点顶部三横线，在目录、搜索、书签、笔记和自动滚动之间切换。',
+    '- 长按选中文字后可以划线、添加批注。在笔记中可导出 Markdown。',
+    '- 阅读双栏论文时，打开搜索面板，点「拆分双栏」按先左后右顺序阅读。',
+    '- 音量减向下，音量加向上。聚焦时逐行移动，普通模式保留 15% 上下文。',
+    '- 自动滚动时轻触屏幕暂停。书库显示阅读时长，卸载前请先导出备份。',
     '',
     '## 英文效果演示（开启仿生阅读后观察）',
     '',
@@ -368,7 +400,7 @@ const App = (() => {
     '## 数据与隐私',
     '',
     '- 所有文档只保存在**这台设备的浏览器本地存储**（IndexedDB），不会上传；',
-    '- 清理浏览器数据可能清空书库；正式安卓版会改为真实文件存储，不受此限制。'
+    '- 清理应用数据或卸载会清空书库，请先导出备份并确认能读取。'
   ].join('\n');
 
   async function seedGuide() {
@@ -444,6 +476,7 @@ const App = (() => {
     $('history').onclick = () => { recent = !recent; refreshLibrary(); };
     ReadingTools.init(() => current, closeSheets, toast);
     Backup.init(refreshLibrary);
+    Pace.init();
     Focus.init();
     Paging.init();
     onSettings('init');

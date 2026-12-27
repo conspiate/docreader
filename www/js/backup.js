@@ -4,7 +4,7 @@ const Backup = (() => {
   const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true });
   const digest = async data => new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   const hash = async data => Array.from(await digest(data), n => n.toString(16).padStart(2, '0')).join('');
-  const payload = doc => doc.type === 'pdf' ? doc.data : encoder.encode(doc.content);
+  const payload = doc => ['epub','pdf'].includes(doc.type) ? doc.data : encoder.encode(doc.content);
   const maxHeader = 16 * 1024 * 1024;
   const check = ok => { if (!ok) throw new Error('文件损坏或格式不支持，请选择完整的 DocReader 备份'); };
   let busy = false, plan = null;
@@ -16,7 +16,7 @@ const Backup = (() => {
       const { id, title, type, addedAt, lastOpened } = doc;
       const data = payload(doc);
       items.push({ id, title, type, addedAt, lastOpened, pos: Store.pos(id),
-        columns: !!doc.columns, notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
+        readMs: Pace.total(id), columns: !!doc.columns, notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
       parts.push(data);
     }
     const header = encoder.encode(JSON.stringify({
@@ -76,6 +76,10 @@ const Backup = (() => {
       check(Number.isFinite(input[k]) && input[k] >= min && input[k] <= max);
       out[k] = input[k];
     }
+    if(input.speed!=null){
+      check(Number.isFinite(input.speed)&&input.speed>=8&&input.speed<=160);
+      out.speed=input.speed;
+    }
     return out;
   }
 
@@ -99,7 +103,7 @@ const Backup = (() => {
     let offset = 36 + length;
     for (const item of meta.items) {
       const { title, type, addedAt, lastOpened, pos, length, hash: sum } = item;
-      check(typeof title === 'string' && title.length <= 4096 && ['md','txt','pdf'].includes(type));
+      check(typeof title === 'string' && title.length <= 4096 && ['md','txt','pdf','epub'].includes(type));
       check(Number.isSafeInteger(addedAt) && Number.isSafeInteger(lastOpened));
       check(Number.isSafeInteger(length) && length >= 0 && offset + length <= file.size);
       const data = await file.slice(offset, offset + length).arrayBuffer();
@@ -131,7 +135,12 @@ const Backup = (() => {
           return {label:m.label, y:m.y, page:m.page, offset:m.offset};
         });
       }
-      if (type === 'pdf') doc.data = data;
+      if(item.readMs!=null){
+        check(Number.isSafeInteger(item.readMs)&&item.readMs>=0);
+        positions.push([Pace.key(id),String(item.readMs)]);
+      }
+      if(type==='epub')await Epub.parse(data);
+      if (type === 'pdf' || type === 'epub') doc.data = data;
       else doc.content = decoder.decode(data);
       if (pos) {
         const restored = {};
