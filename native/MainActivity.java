@@ -36,8 +36,9 @@ public class MainActivity extends BridgeActivity {
             if (stream != null || choosing) { call.reject("已有导出任务"); return; }
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/octet-stream");
-            intent.putExtra(Intent.EXTRA_TITLE, "DocReader-" + System.currentTimeMillis() + ".drbackup");
+            boolean notes = call.getBoolean("notes", false);
+            intent.setType(notes ? "text/markdown" : "application/octet-stream");
+            intent.putExtra(Intent.EXTRA_TITLE, "DocReader-" + System.currentTimeMillis() + (notes ? ".md" : ".drbackup"));
             choosing = true;
             getActivity().runOnUiThread(() -> {
                 try { startActivityForResult(call, intent, "selected"); }

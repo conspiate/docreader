@@ -37,6 +37,20 @@ try{
  await click('#history');await p.evaluate(id=>__app.openDocById(id),id);
  await click('#btn-outline');await click('[data-tool=marks]');await click('#tool-body .entry button');
  console.log('搜索、书签、历史通过');
+ await p.waitForTimeout(300);
+ await p.evaluate(()=>{
+   const el=[...document.querySelectorAll('#md-content p')].find(n=>n.textContent.includes('Bionic'));
+   const r=document.createRange();r.selectNodeContents(el);
+   getSelection().removeAllRanges();getSelection().addRange(r);
+ });
+ await click('#annotate');await p.fill('#tool-body textarea','验收批注');await click('#tool-body .action');
+ await p.waitForSelector('.note-text');
+ assert(await p.evaluate(()=>CSS.highlights.get('reader-notes').size===1));
+ const dl=p.waitForEvent('download');await click('#tool-body .action');
+ const md=fs.readFileSync(await (await dl).path(),'utf8');
+ assert(md.includes('验收批注')&&md.includes('Bionic Testing'));
+ await click('#tool-body .entry button');await p.waitForTimeout(300);
+ console.log('划线批注和导出通过');
  await click('#btn-back');
  const pdf=await b.newPage();await pdf.setContent('<div style="font:20px/40px Arial">'+('alpha beta<br>'.repeat(100))+'</div>');
  const bytes=await pdf.pdf();await pdf.close();

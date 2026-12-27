@@ -16,7 +16,7 @@ const Backup = (() => {
       const { id, title, type, addedAt, lastOpened } = doc;
       const data = payload(doc);
       items.push({ id, title, type, addedAt, lastOpened, pos: Store.pos(id),
-        marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
+        notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
       parts.push(data);
     }
     const header = encoder.encode(JSON.stringify({
@@ -29,19 +29,21 @@ const Backup = (() => {
   }
 
   async function save() {
-    const blob = await pack();
+    await download(await pack(), false, status);
+  }
+  async function download(blob, notes, status) {
     const native = window.Capacitor?.Plugins?.LibraryExport;
     if (!native) {
       if (window.Capacitor?.isNativePlatform?.()) throw new Error('当前版本缺少文件导出组件');
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = 'DocReader-' + Date.now() + '.drbackup';
+      link.download = 'DocReader-' + Date.now() + (notes ? '.md' : '.drbackup');
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
       return status('已发起下载，请检查下载目录。');
     }
-    status('请选择备份保存位置');
-    await native.begin();
+    status('请选择保存位置');
+    await native.begin({notes});
     const step = 384 * 1024;
     try {
       for (let i = 0; i < blob.size; i += step) {
@@ -54,6 +56,7 @@ const Backup = (() => {
         status('正在导出 ' + Math.floor(100 * (i + data.length) / blob.size) + '%');
       }
     } finally { await native.finish(); }
+    if (notes) return status('笔记已保存');
     status('备份已保存。换机或卸载前，请先选择该文件检查预览。');
   }
 
@@ -110,6 +113,15 @@ const Backup = (() => {
       while (ids.has(id)) id = crypto.randomUUID();
       ids.add(id);
       const doc = { id, title, type, addedAt, lastOpened, size: length };
+      if (item.notes != null) {
+        check(Array.isArray(item.notes));
+        doc.notes = item.notes.map(n => {
+          check(typeof n.quote === 'string' && typeof n.body === 'string' &&
+            Number.isSafeInteger(n.start) && Number.isSafeInteger(n.page) && n.page >= 0 &&
+            Number.isFinite(n.y) && n.y >= 0 && Number.isSafeInteger(n.time));
+          return {quote:n.quote, body:n.body, start:n.start, page:n.page, y:n.y, time:n.time};
+        });
+      }
       if (item.marks != null) {
         check(Array.isArray(item.marks));
         doc.marks = item.marks.map(m => {
@@ -196,5 +208,5 @@ const Backup = (() => {
     };
     $('apply').onclick = () => run(() => apply(refresh));
   }
-  return { init };
+  return { init, download };
 })();

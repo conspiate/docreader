@@ -323,3 +323,9 @@ input[type="range"]{ flex:1; max-width:52%; accent-color:var(--accent); }
 #tool-body p{ color:var(--fg2); font-size:14px; }
 ::highlight(reader-match){ background:#ffc940; color:#252016; }
 @media(max-width:460px){ #topbar .icon-btn{ width:34px; } #topbar{gap:1px;} #pdf-page-label{font-size:11px;white-space:normal;} }
+
+#annotate{position:fixed;bottom:calc(32px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:56;}
+::highlight(reader-notes){background-color:rgba(235,174,39,.28);text-decoration:underline #d79c23;}
+#tool-body textarea{display:block;width:100%;resize:vertical;}
+#tool-body blockquote{border-left:3px solid #d79c23;margin:10px 0;padding:6px 12px;max-height:115px;overflow:auto;overflow-wrap:anywhere;}
+#tool-body .note-text{white-space:pre-wrap;overflow-wrap:anywhere;}

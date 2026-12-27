@@ -54,10 +54,19 @@ const ReadingTools = (() => {
     if(wrap&&rect)wrap.scrollLeft+=rect.left-wrap.getBoundingClientRect().left-24;
   }
   function cancel(){epoch++;}
-  function clear(){cancel();CSS.highlights?.delete('reader-match');$('tool-body').replaceChildren();}
-  function redraw(){CSS.highlights?.delete('reader-match');}
+  function clear(){cancel();resetNotes();CSS.highlights?.delete('reader-match');$('tool-body').replaceChildren();}
+  function redraw(){CSS.highlights?.delete('reader-match');paintNotes();}
   function init(get,hide,notify){
     current=get;close=hide;toast=notify;
+    document.addEventListener('selectionchange',selected);
+    $('annotate').onpointerdown=e=>e.preventDefault();
+    $('annotate').onclick=()=>{
+      if(!selection)return;
+      const note=selection;
+      $('btn-outline').click();show('notes');
+      editNote($('tool-body'),current(),note);
+      getSelection().removeAllRanges();
+    };
     $('tool-tabs').onclick=e=>{if(e.target.dataset.tool)show(e.target.dataset.tool);};
   }
   function show(tab){
@@ -74,6 +83,7 @@ const ReadingTools = (() => {
     $('outline-list').hidden=!box.hidden;
     if(tab==='find')search(box,doc);
     if(tab==='marks')marks(box,doc);
+    if(tab==='notes')notes(box,doc);
   }
   function search(box,doc){
     const form=node('form',box,null,'tools'),input=node('input',form);
@@ -144,6 +154,80 @@ const ReadingTools = (() => {
         if(!confirm('删除这个书签？'))return;
         await save(doc,'marks',list.filter((_,j)=>i!==j));show('marks');
       });
+    });
+  }
+  let selection=null;
+  function resetNotes(){
+    selection=null;$('annotate').hidden=true;
+    CSS.highlights?.delete('reader-notes');
+  }
+  function selected(){
+    const sel=getSelection(),root=$('md-content');
+    $('annotate').hidden=true;
+    if(!current() || current().type==='pdf' || !sel.rangeCount || sel.isCollapsed ||
+       !root.contains(sel.anchorNode)||!root.contains(sel.focusNode))return;
+    const r=sel.getRangeAt(0);
+    const pre=document.createRange();
+    pre.selectNodeContents(root);pre.setEnd(r.startContainer,r.startOffset);
+    const quote=r.toString();
+    if(!quote.trim())return;
+    selection={start:pre.toString().length,quote,body:'',page:0,y:scrollY,time:Date.now()};
+    $('annotate').hidden=false;
+  }
+  function noteRange(idx,n){
+    if(n.start<0||!n.quote||idx.text.slice(n.start,n.start+n.quote.length)!==n.quote)return null;
+    return idx.range(n.start,n.start+n.quote.length);
+  }
+  function paintNotes(){
+    if(!CSS.highlights)return;
+    CSS.highlights.delete('reader-notes');
+    if(!current()?.notes?.length || current().type==='pdf')return;
+    const idx=index(), h=new Highlight();
+    for(const n of current().notes){const r=noteRange(idx,n);if(r)h.add(r);}
+    CSS.highlights.set('reader-notes',h);
+  }
+  function editNote(box,doc,n,at=-1){
+    box.replaceChildren();
+    node('blockquote',box,n.quote||'第 '+n.page+' 页');
+    const input=node('textarea',box);
+    input.rows=4;input.maxLength=10000;input.placeholder='写下想法，留空仅保存划线';input.value=n.body;
+    const bar=node('div',box,null,'tools');
+    button(bar,'保存',async()=>{
+      const list=[...(doc.notes||[])],value={...n,body:input.value.trim()};
+      if(!value.body&&!value.quote)return toast('请输入批注');
+      if(at<0)list.unshift(value);else list[at]=value;
+      await save(doc,'notes',list);paintNotes();show('notes');
+    },'action');
+    button(bar,'取消',()=>show('notes'));
+    $('sheet-outline').scrollTop=0;
+  }
+  function notes(box,doc){
+    const list=doc.notes||[],pdf=doc.type==='pdf';
+    const bar=node('div',box,null,'tools');
+    if(pdf)button(bar,'本页批注',()=>editNote(box,doc,{page:PdfView.curPage()||1,start:-1,quote:'',y:scrollY,time:Date.now(),body:''}));
+    if(!pdf)node('p',box,'选中正文后，点「划线与批注」添加摘录。');
+    if(!list.length){node('p',box,'暂无笔记');return;}
+    button(bar,'导出 Markdown',async()=>{
+      const lines=['# '+doc.title+' · 阅读笔记',''];
+      for(const n of list){
+        lines.push('## '+(n.page?'第 '+n.page+' 页 · ':'')+new Date(n.time).toLocaleString(),'');
+        if(n.quote)lines.push('> '+n.quote.replace(/\n/g,'\n> '),'');
+        if(n.body)lines.push(n.body,'');
+      }
+      await Backup.download(new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'}),true,toast);
+    },'action');
+    list.forEach((n,i)=>{
+      const row=node('div',box,null,'entry');
+      button(row,n.quote.slice(0,90)||'第 '+n.page+' 页',()=>{
+        const r=!pdf&&noteRange(index(),n);
+        if(r)go(r);else{close();scrollTo(0,n.y);}
+      });
+      button(row,'编辑',()=>editNote(box,doc,n,i));
+      button(row,'删除',async()=>{
+        if(!confirm('删除划线及批注？'))return;
+        await save(doc,'notes',list.filter((_,j)=>j!==i));paintNotes();show('notes');
+      });
+      if(n.body)node('p',box,n.body,'note-text');
     });
   }
   return {init,show,cancel,clear,redraw};
