@@ -33,6 +33,13 @@ const Focus = (() => {
       schedule(e.clientX, e.clientY);
     }, { passive: true });
 
+    // 底层内部横向滚动（宽表格 / 代码块）时，同步上层副本的滚动位置，
+    // 否则清晰带里露出的是上层错位文字，滚动区域会显得模糊
+    base.addEventListener('scroll', () => {
+      if (kind !== 'text') return;
+      syncScrollables();
+    }, true);
+
     // 手机：右缘细条拖动
     const onStrip = e => {
       if (!active) return;
@@ -78,12 +85,26 @@ const Focus = (() => {
     return matchMedia('(hover:hover) and (pointer:fine)').matches ? 'hover' : 'fixed';
   }
 
+  /* ---- 需要横向滚动一致的区域：宽表格容器与代码块 ---- */
+  const SCROLL_SEL = '.tbl-wrap, pre';
+
+  function syncScrollables() {
+    if (!base || !layer) return;
+    const bs = base.querySelectorAll(SCROLL_SEL);
+    const ls = layer.querySelectorAll(SCROLL_SEL);
+    const n = Math.min(bs.length, ls.length);
+    for (let i = 0; i < n; i++) {
+      if (ls[i].scrollLeft !== bs[i].scrollLeft) ls[i].scrollLeft = bs[i].scrollLeft;
+    }
+  }
+
   /* ---- 正文内容变化后，同步上层副本 ---- */
   function syncLayer() {
     if (!layer || !dual) return;
     if (kind !== 'text') return;
     const md = document.getElementById('md-content');
     if (md) layer.innerHTML = md.innerHTML;
+    syncScrollables();
   }
 
   /* ---- 外部刷新（开关 / 视图切换 / 参数变化）---- */
