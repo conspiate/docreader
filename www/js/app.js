@@ -34,10 +34,12 @@ const App = (() => {
     $('btn-pdf-invert').hidden = !isPdf;
     $('pdf-page-label').hidden = !isPdf;
     Focus.refresh();
+    Paging.sync();
   }
 
   /* ---------- 设置应用 ---------- */
   function onSettings(key) {
+    Paging.invalidate();
     const s = Settings.get();
     const root = document.documentElement;
     root.style.setProperty('--fs', s.fontSize + 'px');
@@ -51,6 +53,7 @@ const App = (() => {
     if ((key === 'bionic' || key === 'bionicStrength') && current && current.type !== 'pdf' && view === 'reader') rerender();
     syncButtons(); syncSheet();
     Focus.refresh();
+    Paging.sync();
   }
   function syncButtons() {
     const s = Settings.get();
@@ -71,6 +74,8 @@ const App = (() => {
     MD.postprocess(els.content);
     if (Settings.get().bionic) MD.bionicize(els.content, Settings.get().bionicStrength);
     buildOutline();
+    Paging.invalidate();
+    Paging.sync();
     Focus.syncLayer();
   }
   function rerender() {
@@ -110,6 +115,8 @@ const App = (() => {
   }
 
   function closeDoc() {
+    if (saveT && current && view === 'reader') savePosition();
+    clearTimeout(saveT); saveT = 0;
     if (view === 'pdf') PdfView.close();
     current = null; currentText = '';
     show('library');
@@ -122,7 +129,12 @@ const App = (() => {
     if (!current || current.type === 'pdf') return;
     const max = document.documentElement.scrollHeight - innerHeight;
     const frac = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
-    els.progressBar.style.width = (frac * 100).toFixed(1) + '%';
+    els.progressBar.style.transform = 'scaleX(' + frac + ')';
+  }
+  function savePosition() {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    const progress = max > 0 ? Math.min(1, scrollY / max) : 0;
+    Store.setPos(current.id, { progress, scrollY });
   }
   window.addEventListener('scroll', () => {
     if (view !== 'reader') return;
@@ -130,9 +142,7 @@ const App = (() => {
     if (current && current.type !== 'pdf' && !saveT) {
       saveT = setTimeout(() => {
         saveT = 0;
-        const max = document.documentElement.scrollHeight - innerHeight;
-        const frac = max > 0 ? Math.min(1, scrollY / max) : 0;
-        Store.setPos(current.id, { progress: frac, scrollY: scrollY });
+        if (current && view === 'reader') savePosition();
       }, 800);
     }
   }, { passive: true });
@@ -236,9 +246,11 @@ const App = (() => {
   function openSheet(id) {
     $('sheet-mask').classList.add('open');
     $(id).classList.add('open');
+    Paging.sync();
   }
   function closeSheets() {
     $('sheet-mask').classList.remove('open');
+    Paging.sync();
     ['sheet-settings', 'sheet-outline'].forEach(s => $(s).classList.remove('open'));
   }
 
@@ -420,6 +432,7 @@ const App = (() => {
     });
 
     Focus.init();
+    Paging.init();
     onSettings('init');
     await refreshLibrary();
     show('library');

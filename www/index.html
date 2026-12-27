@@ -81,6 +81,10 @@
   <div id="sheet-settings" class="sheet">
     <div class="sheet-grip"></div>
     <div class="sheet-title">阅读设置</div>
+    <label id="volume-row" class="row" hidden>
+      <span class="row-label">音量键翻页（＋往前，−往后）</span>
+      <input type="checkbox" class="switch" data-key="volumeKeys">
+    </label>
 
     <div class="row"><span class="row-label">主题</span>
       <div class="seg" data-key="theme">
@@ -169,6 +173,7 @@
   <script src="js/md-render.js"></script>
   <script src="js/focus.js"></script>
   <script src="js/pdf-view.js"></script>
+  <script src="js/paging.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

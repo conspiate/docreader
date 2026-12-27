@@ -12,6 +12,7 @@ const Settings = (() => {
     contentWidth: 720,       // 桌面端正文最大宽度 px
     bionic: true,            // 仿生阅读开关
     bionicStrength: 0.4,     // 0.3 轻 / 0.4 标准 / 0.5 强
+    volumeKeys: true,        // 安卓阅读页音量键翻页
     focus: false,            // 行聚焦开关
     focusMode: 'auto',       // auto | hover | drag | fixed
     focusBandLines: 1,       // 聚焦带覆盖的视觉行数

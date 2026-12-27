@@ -111,16 +111,57 @@ const PdfView = (() => {
     if (ph) scrollTo(0, ph.offsetTop - 66);
   }
 
+  // 按页面顶部二分查找，滚到长文档末尾时也无需逐页读取布局。
+  function pageAt(y) {
+    let lo = 0, hi = pageEls.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pageEls[mid].getBoundingClientRect().top <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo - 1);
+  }
+
+  const lineCache = new WeakMap();
+  async function lineDelta(y, dir) {
+    const source = pdf;
+    const s = Settings.get();
+    const step = dir * s.fontSize * s.lineHeight;
+    const start = pageAt(y);
+    for (let i = start; source && pageEls[i]; i += dir) {
+      const ph = pageEls[i];
+      if (!lineCache.has(ph)) {
+        try {
+          const page = await source.getPage(i + 1);
+          const vp = page.getViewport({ scale: 1 });
+          const text = await page.getTextContent();
+          const centers = text.items.filter(t => t.str?.trim()).map(t => {
+            const m = pdfjsLib.Util.transform(vp.transform, t.transform);
+            return (m[5] - Math.hypot(m[2], m[3]) * 0.35) / vp.width;
+          }).sort((a, b) => a - b);
+          lineCache.set(ph, centers);
+        } catch { return step; }
+      }
+      if (pdf !== source) return 0;
+      const r = ph.getBoundingClientRect();
+      const centers = lineCache.get(ph);
+      // 扫描页没有可提取的文字，按设置行高移动。
+      if (!centers.length) return step;
+      for (let k = dir > 0 ? 0 : centers.length - 1; k >= 0 && k < centers.length; k += dir) {
+        const delta = r.top + centers[k] * r.width * zoom - y;
+        if (dir * delta > 3) return Math.round(delta);
+      }
+    }
+    return 0;
+  }
+
   function onScroll() {
     if (!pdf || (window.App && App.currentView && App.currentView() !== 'pdf')) return;
-    const mid = scrollY + innerHeight * 0.5;
-    let found = 1;
-    for (let i = 0; i < pageEls.length; i++) {
-      const r = pageEls[i].getBoundingClientRect();
-      if (r.top + scrollY <= mid) found = i + 1; else break;
+    const found = pageAt(innerHeight / 2) + 1;
+    if (cur !== found) {
+      cur = found;
+      updateLabel();
     }
-    cur = found;
-    updateLabel();
     if (!saveT) {
       saveT = setTimeout(() => {
         saveT = 0;
@@ -169,7 +210,7 @@ const PdfView = (() => {
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
   return {
-    open, close, available,
+    open, close, available, lineDelta,
     zoomIn: () => setZoom(zoom + 0.25),
     zoomOut: () => setZoom(zoom - 0.25),
     toggleInvert, syncDark, curPage: () => cur

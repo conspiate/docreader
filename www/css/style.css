@@ -85,8 +85,7 @@ button{ font-family:inherit; }
   padding:env(safe-area-inset-top) 6px 0 6px;
   display:flex; align-items:center; gap:2px;
   background:var(--bg);
-  background:color-mix(in srgb, var(--bg) 86%, transparent);
-  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  /* 保持不透明，滚动时无需持续模糊工具栏背后的内容。 */
   border-bottom:1px solid var(--border);
 }
 .topbar-title{
@@ -176,7 +175,7 @@ button{ font-family:inherit; }
 #progress-bar{
   position:fixed; left:0; right:0; bottom:0; height:2.5px; z-index:55; pointer-events:none;
 }
-#progress-bar > i{ display:block; height:100%; width:0; background:var(--accent); transition:width .15s linear; }
+#progress-bar > i{ display:block; height:100%; width:100%; background:var(--accent); transform-origin:left; transform:scaleX(0); }
 
 /* 行聚焦拖动条（手机） */
 #band-strip{
@@ -296,3 +295,8 @@ input[type="range"]{ flex:1; max-width:52%; accent-color:var(--accent); }
   .doc-item:hover{ border-color:color-mix(in srgb,var(--accent) 45%,var(--border)); }
   .seg button:hover:not(.on){ background:rgba(128,128,128,.08); }
 }
+
+/* 聚焦翻行时首尾也能与固定带对齐。 */
+#view-reader::before, #view-pdf::before,
+#view-reader::after, #view-pdf::after{ content:''; display:block; height:var(--before,0px); }
+#view-reader::after, #view-pdf::after{ height:var(--after,0px); }
