@@ -47,7 +47,7 @@ const Focus = (() => {
 
     // 滚动时重新吸附当前行
     window.addEventListener('scroll', () => {
-      if (kind !== 'text') return;
+      if (!active) return;
       const s = Settings.get();
       const m = effMode();
       if (m === 'fixed') schedule(innerWidth / 2, innerHeight * s.fixedBandPos);
@@ -71,7 +71,7 @@ const Focus = (() => {
   }
 
   function realign() {
-    if (kind === 'text') schedule(lastX || innerWidth / 2, anchor());
+    if (active) schedule(lastX || innerWidth / 2, anchor());
   }
 
   function anchor() {
@@ -127,7 +127,7 @@ const Focus = (() => {
     let h, t;
     // 表格内：清晰带覆盖整个 <tr> 行（含所有换行与单元格），避免半行清半行糊
     const range = snap && kind === 'text' ? caret(x, y) : null;
-    const rr = range && getRowRect(range.startContainer);
+    const rr = kind === 'overlay' ? PdfView.focusRect(y, lines) : range && getRowRect(range.startContainer);
     if (rr) {
       h = rr.height + 4;
       t = rr.top - 2;

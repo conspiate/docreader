@@ -16,7 +16,7 @@ const Backup = (() => {
       const { id, title, type, addedAt, lastOpened } = doc;
       const data = payload(doc);
       items.push({ id, title, type, addedAt, lastOpened, pos: Store.pos(id),
-        notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
+        columns: !!doc.columns, notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
       parts.push(data);
     }
     const header = encoder.encode(JSON.stringify({
@@ -113,6 +113,7 @@ const Backup = (() => {
       while (ids.has(id)) id = crypto.randomUUID();
       ids.add(id);
       const doc = { id, title, type, addedAt, lastOpened, size: length };
+      if(type==='pdf')doc.columns=item.columns===true;
       if (item.notes != null) {
         check(Array.isArray(item.notes));
         doc.notes = item.notes.map(n => {

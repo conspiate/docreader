@@ -183,7 +183,7 @@ button{ font-family:inherit; }
 }
 .pdf-page{
   margin:12px auto; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.18);
-  position:relative; overflow:hidden;
+  position:relative; overflow-x:auto; overflow-y:hidden;
 }
 .pdf-page canvas{ display:block; width:100%; }
 .pdf-missing{ text-align:center; color:var(--fg2); padding:80px 16px; }

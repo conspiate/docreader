@@ -6,6 +6,7 @@
    ========================================================== */
 
 const PdfView = (() => {
+  let columns = false, revision = 0;
   let pdf = null, doc = null, cont = null;
   let pageEls = [], aspect = 1, baseW = 612, zoom = 1;
   let io = null, cur = 0, saveT = 0, invertOverride = null, resizeT = 0;
@@ -14,9 +15,10 @@ const PdfView = (() => {
 
   function el() { return cont || (cont = document.getElementById('pdf-container')); }
 
-  function scale() { return (el().clientWidth - 16) / baseW * zoom; }
+
 
   async function open(d) {
+    columns = !!d.columns;
     doc = d; invertOverride = null; zoom = 1; cur = 0;
     const c = el();
     c.innerHTML = ''; pageEls = [];
@@ -53,7 +55,11 @@ const PdfView = (() => {
     layout();
 
     io = new IntersectionObserver(entries => {
-      entries.forEach(en => { if (en.isIntersecting) render(+en.target.dataset.page); });
+      entries.forEach(en => {
+        const ph=en.target;
+        if(en.isIntersecting)render(+ph.dataset.page);
+        else if(ph.children.length){ph.ticket++;ph.replaceChildren();ph.dataset.rendered='';}
+      });
     }, { rootMargin: '1000px 0px' });
     pageEls.forEach(p => io.observe(p));
 
@@ -67,7 +73,8 @@ const PdfView = (() => {
 
   function layout() {
     const w = Math.max(200, el().clientWidth - 16);
-    const h = w * aspect;
+    revision++;
+    const h = w * aspect * zoom * (columns ? 2 / 0.52 : 1);
     pageEls.forEach(p => {
       p.style.width = w + 'px';
       p.style.height = h + 'px';
@@ -76,27 +83,118 @@ const PdfView = (() => {
     });
   }
 
+  // 将页面坐标统一换算为相对于页宽的比例。双栏模式把同一页分成左右两幅。
+  const lineCache = new WeakMap();
+  async function linesFor(ph){
+    if(!ph || !pdf)return [];
+    if(!lineCache.has(ph)){
+      const split=columns;
+      const task=pdf.getPage(+ph.dataset.page).then(async page=>{
+        const vp=page.getViewport({scale:1});
+        const text=await page.getTextContent(), lines=[];
+        for(const item of text.items){
+          if(!item.str?.trim())continue;
+          const m=pdfjsLib.Util.transform(vp.transform,item.transform);
+          const height=Math.hypot(m[2],m[3]);
+          const right=split && m[4]>=vp.width*.5;
+          const factor=vp.width*(split ? .52 : 1);
+          const y=(m[5]-height*.35+(right?vp.height:0))/factor;
+          lines.push({y,h:height/factor});
+          if(split&&!right&&m[4]+item.width>vp.width*.55)lines.push({y:y+vp.height/factor,h:height/factor});
+        }
+        lines.sort((a,b)=>a.y-b.y);
+        const merged=[];
+        for(const line of lines){
+          const last=merged.at(-1);
+          if(last && line.y-last.y<Math.max(.002,Math.min(last.h,line.h)*.42)){
+            if(line.h>last.h)merged[merged.length-1]=line;
+          }else merged.push(line);
+        }
+        if(pageEls[+ph.dataset.page-1]===ph && split===columns){
+          ph.readerLines=merged;
+          Focus.realign();
+        }
+        return merged;
+      }).catch(()=>[]);
+      lineCache.set(ph,task);
+    }
+    return lineCache.get(ph);
+  }
+
+  function focusRect(y,count){
+    const ph=pageEls[pageAt(y)];
+    if(!ph)return null;
+    if(!ph.readerLines){linesFor(ph);return null;}
+    const r=ph.getBoundingClientRect(), unit=r.width*zoom;
+    const rows=ph.readerLines;
+    let at=-1, gap=Infinity;
+    rows.forEach((row,i)=>{
+      const d=Math.abs(r.top+row.y*unit-y);
+      if(d<gap){gap=d;at=i;}
+    });
+    if(at<0||gap>Math.max(20,rows[at].h*unit*1.8))return null;
+    const first=Math.max(0,at-Math.floor((count-1)/2));
+    const a=rows[first],b=rows[Math.min(rows.length-1,first+count-1)];
+    const top=r.top+(a.y-a.h*.6)*unit;
+    const height=(b.y+b.h*.6-a.y+a.h*.6)*unit;
+    return height<innerHeight*.65?{top,height}:null;
+  }
+
   async function render(i) {
-    const ph = pageEls[i - 1];
-    if (!pdf || !ph || ph.dataset.rendered) return;
-    ph.dataset.rendered = '1';
+    const ph=pageEls[i-1], token=revision;
+    if(!pdf||!ph||ph.dataset.rendered)return;
+    const ticket=ph.ticket=(ph.ticket||0)+1;
+    ph.dataset.rendered='1';
+    linesFor(ph);
     try {
-      const page = await pdf.getPage(i);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const vp = page.getViewport({ scale: scale() * dpr });
-      const cv = document.createElement('canvas');
-      cv.width = Math.max(1, Math.floor(vp.width));
-      cv.height = Math.max(1, Math.floor(vp.height));
-      ph.appendChild(cv);
-      await page.render({ canvasContext: cv.getContext('2d', { alpha: false }), viewport: vp }).promise;
-    } catch (e) { ph.dataset.rendered = ''; }
+      const page=await pdf.getPage(i);
+      if(token!==revision||ticket!==ph.ticket||!ph.isConnected)return;
+      const unit=page.getViewport({scale:1});
+      const width=ph.clientWidth*zoom;
+      const scale=width/(unit.width*(columns ? .52 : 1));
+      const height=unit.height*scale;
+      const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(7000000/(width*height)));
+      const vp=page.getViewport({scale:scale*dpr});
+      ph.style.height=Math.ceil(height*(columns?2:1))+'px';
+      for(let side=0;side<(columns?2:1);side++){
+        if(token!==revision||ticket!==ph.ticket||!ph.isConnected)return;
+        const cv=document.createElement('canvas');
+        cv.width=Math.max(1,Math.round(width*dpr));
+        cv.height=Math.max(1,Math.round(height*dpr));
+        cv.style.width=width+'px';cv.style.height=height+'px';
+        ph.appendChild(cv);
+        await page.render({canvasContext:cv.getContext('2d',{alpha:false}),viewport:vp,
+          transform:[1,0,0,1,side?cv.width-vp.width:0,0]}).promise;
+      }
+    } catch {if(token===revision&&ticket===ph.ticket){ph.replaceChildren();ph.dataset.rendered='';}}
+  }
+
+  async function toggleColumns(){
+    if(!doc||!pdf)return;
+    const target=doc, next=!columns;
+    const page=pageAt(innerHeight/2)+1;
+    await Store.put({...target,columns:next});
+    if(target!==doc)return;
+    columns=target.columns=next;
+    for(const ph of pageEls){lineCache.delete(ph);delete ph.readerLines;}
+    zoom=1;
+    layout();jump(page);
+    // 切换后仍在观察区内的页面不会重新触发相交事件。
+    for(let i=Math.max(1,page-2);i<=Math.min(page+3,pageEls.length);i++)render(i);
+    updateLabel();Focus.realign();
   }
 
   function setZoom(z) {
     const old = zoom;
+    const anchor=pageAt(innerHeight/2),oldRect=pageEls[anchor]?.getBoundingClientRect();
+    const fraction=oldRect?(innerHeight/2-oldRect.top)/oldRect.height:0;
     zoom = Math.min(3, Math.max(0.5, z));
     if (zoom === old && pageEls.length && pageEls[0].firstChild) { updateLabel(); return; }
     layout();
+    if(oldRect){
+      const rect=pageEls[anchor].getBoundingClientRect();
+      scrollBy(0,rect.top+rect.height*fraction-innerHeight/2);
+    }
     const top = scrollY, bottom = scrollY + innerHeight;
     pageEls.forEach((p, i) => {
       const r = p.getBoundingClientRect();
@@ -108,7 +206,7 @@ const PdfView = (() => {
 
   function jump(page) {
     const ph = pageEls[page - 1];
-    if (ph) scrollTo(0, ph.offsetTop - 66);
+    if (ph) scrollBy(0, ph.getBoundingClientRect().top - 66);
   }
 
   // 按页面顶部二分查找，滚到长文档末尾时也无需逐页读取布局。
@@ -122,34 +220,16 @@ const PdfView = (() => {
     return Math.max(0, lo - 1);
   }
 
-  const lineCache = new WeakMap();
-  async function lineDelta(y, dir) {
-    const source = pdf;
-    const s = Settings.get();
-    const step = dir * s.fontSize * s.lineHeight;
-    const start = pageAt(y);
-    for (let i = start; source && pageEls[i]; i += dir) {
-      const ph = pageEls[i];
-      if (!lineCache.has(ph)) {
-        try {
-          const page = await source.getPage(i + 1);
-          const vp = page.getViewport({ scale: 1 });
-          const text = await page.getTextContent();
-          const centers = text.items.filter(t => t.str?.trim()).map(t => {
-            const m = pdfjsLib.Util.transform(vp.transform, t.transform);
-            return (m[5] - Math.hypot(m[2], m[3]) * 0.35) / vp.width;
-          }).sort((a, b) => a - b);
-          lineCache.set(ph, centers);
-        } catch { return step; }
-      }
-      if (pdf !== source) return 0;
-      const r = ph.getBoundingClientRect();
-      const centers = lineCache.get(ph);
-      // 扫描页没有可提取的文字，按设置行高移动。
-      if (!centers.length) return step;
-      for (let k = dir > 0 ? 0 : centers.length - 1; k >= 0 && k < centers.length; k += dir) {
-        const delta = r.top + centers[k] * r.width * zoom - y;
-        if (dir * delta > 3) return Math.round(delta);
+  async function lineDelta(y,dir) {
+    const token=revision,s=Settings.get(),step=dir*s.fontSize*s.lineHeight;
+    for(let i=pageAt(y);pageEls[i];i+=dir){
+      const ph=pageEls[i],rows=await linesFor(ph);
+      if(revision!==token)return 0;
+      if(!rows.length)return step;
+      const r=ph.getBoundingClientRect();
+      for(let j=dir>0?0:rows.length-1;j>=0&&j<rows.length;j+=dir){
+        const delta=r.top+rows[j].y*r.width*zoom-y;
+        if(dir*delta>1.5)return Math.round(delta);
       }
     }
     return 0;
@@ -186,6 +266,7 @@ const PdfView = (() => {
   function syncDark() { if (pdf) applyInvert(); }
 
   function close() {
+    revision++;clearTimeout(resizeT);
     if (saveT && doc && pdf) Store.setPos(doc.id, { pdfScroll: scrollY, pdfPage: cur, progress: cur / pdf.numPages });
     clearTimeout(saveT);
     saveT = 0;
@@ -213,7 +294,7 @@ const PdfView = (() => {
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
   return {
-    open, close, available, lineDelta, jump, source: () => pdf,
+    open, close, available, toggleColumns, focusRect, lineDelta, jump, source: () => pdf,
     zoomIn: () => setZoom(zoom + 0.25),
     zoomOut: () => setZoom(zoom - 0.25),
     toggleInvert, syncDark, curPage: () => cur

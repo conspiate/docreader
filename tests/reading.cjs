@@ -52,7 +52,7 @@ try{
  await click('#tool-body .entry button');await p.waitForTimeout(300);
  console.log('划线批注和导出通过');
  await click('#btn-back');
- const pdf=await b.newPage();await pdf.setContent('<div style="font:20px/40px Arial">'+('alpha beta<br>'.repeat(100))+'</div>');
+ const pdf=await b.newPage();await pdf.setContent('<div style="font:20px/40px Arial">'+('<div>alpha beta<span style="float:right">right text</span></div>'.repeat(100))+'</div>');
  const bytes=await pdf.pdf();await pdf.close();
  await p.evaluate(a=>__app.importData('论文','pdf',new Uint8Array(a).buffer),Array.from(bytes));
  await click('#btn-outline');await p.fill('#tool-body input','alpha');await click('#tool-body .action');
@@ -60,6 +60,25 @@ try{
  assert(await p.locator('#tool-body .entry').count()>10);
  await p.locator('#tool-body .entry button').last().click();
  assert(await p.evaluate(()=>scrollY>0));
+ await p.evaluate(()=>Settings.set({focus:true,focusMode:'fixed'}));
+ await click('#btn-outline');await click('.columns-button');
+ await p.waitForFunction(()=>document.querySelector('.pdf-page:has(canvas + canvas)'));
+ const dims=await p.evaluate(()=>{
+   const ph=[...document.querySelectorAll('.pdf-page')].find(n=>n.querySelectorAll('canvas').length===2&&n.readerLines?.length);
+   const r=ph.getBoundingClientRect();
+   const y=r.top+ph.readerLines[0].y*r.width;
+   scrollBy(0,y-innerHeight*.45);
+   return [r.height/r.width,ph.readerLines.length];
+ });
+ assert(dims[0]>4&&dims[1]>0);
+ assert(await p.evaluate(()=>[...document.querySelectorAll('.pdf-page')].some(ph=>ph.readerLines?.some(l=>l.y>ph.clientHeight/ph.clientWidth/2))));
+ await p.waitForTimeout(300);
+ assert(await p.evaluate(()=>PdfView.focusRect(innerHeight*.45,1)?.height>0));
+ await click('#btn-outline');await click('.columns-button');
+ await click('#btn-zoom-in');await p.waitForTimeout(240);
+ assert(await p.evaluate(()=>[...document.querySelectorAll('.pdf-page canvas')].some(c=>c.clientWidth>c.parentElement.clientWidth)));
+ await click('#btn-zoom-out');
+ console.log('PDF 双栏、放大与文字吸附通过',dims);
  await p.setViewportSize({width:360,height:800});
  assert(await p.evaluate(()=>document.querySelector('#btn-settings').getBoundingClientRect().right<=innerWidth));
  await click('#btn-back');

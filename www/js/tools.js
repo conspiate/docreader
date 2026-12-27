@@ -81,6 +81,11 @@ const ReadingTools = (() => {
     box.replaceChildren();
     box.hidden=tab==='outline';
     $('outline-list').hidden=!box.hidden;
+    if(doc.type==='pdf'){
+      button(node('div',box,null,'tools'),doc.columns?'双栏阅读 · 切回整页':'整页阅读 · 拆分双栏',async()=>{
+        await PdfView.toggleColumns();close();
+      },'columns-button');
+    }
     if(tab==='find')search(box,doc);
     if(tab==='marks')marks(box,doc);
     if(tab==='notes')notes(box,doc);
@@ -148,7 +153,7 @@ const ReadingTools = (() => {
       const row=node('div',box,null,'entry');
       button(row,m.label,()=>{
         const r=!pdf&&m.offset>=0&&index().range(m.offset,m.offset+1);
-        if(r)go(r);else{close();scrollTo(0,m.y);}
+        if(r)go(r);else{close();if(pdf&&m.page)PdfView.jump(m.page);else scrollTo(0,m.y);}
       });
       button(row,'删除',async()=>{
         if(!confirm('删除这个书签？'))return;
@@ -220,7 +225,7 @@ const ReadingTools = (() => {
       const row=node('div',box,null,'entry');
       button(row,n.quote.slice(0,90)||'第 '+n.page+' 页',()=>{
         const r=!pdf&&noteRange(index(),n);
-        if(r)go(r);else{close();scrollTo(0,n.y);}
+        if(r)go(r);else{close();if(pdf&&n.page)PdfView.jump(n.page);else scrollTo(0,n.y);}
       });
       button(row,'编辑',()=>editNote(box,doc,n,i));
       button(row,'删除',async()=>{
