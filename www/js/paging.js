@@ -17,12 +17,21 @@ const Paging = (() => {
   function sync() {
     const view = App.currentView(), s = Settings.get();
     const reading = view === 'reader' || view === 'pdf';
-    const next = !!plugin && reading && s.volumeKeys &&
+    const active = !!plugin && reading &&
       !document.getElementById('sheet-mask').classList.contains('open');
+    const next = active && s.volumeKeys;
     if (enabled !== next) {
       enabled = next;
       generation++;
-      plugin.setEnabled({ enabled }).catch(console.error);
+    }
+    // 触摸兜底与音量键分别控制。坐标从网页像素转换到安卓视图像素。
+    if (plugin) {
+      const strip = document.getElementById('band-strip');
+      plugin.setEnabled({
+        enabled, active,
+        top: Math.ceil(toolbar() * devicePixelRatio),
+        right: Math.ceil(strip.offsetWidth * devicePixelRatio)
+      }).catch(console.error);
     }
     if (!reading) return;
     // 给首尾行留出移动到聚焦带的空间，切换设置时尽量保持当前内容位置。

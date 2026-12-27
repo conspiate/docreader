@@ -3,7 +3,10 @@
    主题令牌：light（白底黑字）/ sepia（米黄护眼）/ dark（黑底白字）
    ========================================================== */
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-html,body{ margin:0; padding:0; overflow-x:hidden; }
+/* 只裁剪横向溢出，避免 body 变成额外的纵向滚动容器。 */
+html{ overflow-x:hidden; }
+html,body{ margin:0; padding:0; }
+@supports (overflow:clip){ html,body{ overflow-x:clip; } }
 :root{
   --topbar-h:52px;
   --radius:10px;
@@ -33,8 +36,6 @@ body{
   background:var(--bg); color:var(--fg);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
   font-size:15px; line-height:1.5;
-  overscroll-behavior-y:contain;
-  touch-action:manipulation;
 }
 button{ font-family:inherit; }
 [hidden]{ display:none !important; }
