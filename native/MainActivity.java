@@ -1,6 +1,13 @@
 package com.docreader.app;
 
+import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
+import android.util.Base64;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
+import java.io.IOException;
+import java.io.OutputStream;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -18,6 +25,70 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean touchActive;
     private volatile int toolbarHeight, stripWidth;
 
+    // 仅写入用户在系统文件选择器中指定的目标，不申请存储权限。
+    @CapacitorPlugin(name = "LibraryExport")
+    public static class LibraryExport extends Plugin {
+        private OutputStream stream;
+        private boolean choosing;
+
+        @PluginMethod
+        public synchronized void begin(PluginCall call) {
+            if (stream != null || choosing) { call.reject("已有导出任务"); return; }
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/octet-stream");
+            intent.putExtra(Intent.EXTRA_TITLE, "DocReader-" + System.currentTimeMillis() + ".drbackup");
+            choosing = true;
+            getActivity().runOnUiThread(() -> {
+                try { startActivityForResult(call, intent, "selected"); }
+                catch (RuntimeException ex) {
+                    synchronized (this) { choosing = false; }
+                    call.reject("无法打开文件选择器");
+                }
+            });
+        }
+
+        @ActivityCallback
+        private synchronized void selected(PluginCall call, ActivityResult result) {
+            choosing = false;
+            if (call == null) return;
+            Intent data = result.getData();
+            if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+                call.reject("已取消导出"); return;
+            }
+            try {
+                stream = getContext().getContentResolver().openOutputStream(data.getData(), "wt");
+                if (stream == null) throw new IOException();
+                call.resolve();
+            } catch (Exception ex) { call.reject("无法写入，请更换保存位置"); }
+        }
+
+        @PluginMethod
+        public synchronized void append(PluginCall call) {
+            if (stream == null) { call.reject("请重新选择保存位置"); return; }
+            try {
+                stream.write(Base64.decode(call.getString("chunk", ""), Base64.NO_WRAP));
+                call.resolve();
+            } catch (Exception ex) { call.reject("写入失败，请检查剩余空间"); }
+        }
+
+        @PluginMethod
+        public synchronized void finish(PluginCall call) {
+            try {
+                if (stream == null) { call.reject("文件未打开"); return; }
+                stream.close();
+                call.resolve();
+            } catch (IOException ex) { call.reject("保存失败，请重新备份"); }
+            finally { stream = null; }
+        }
+
+        @Override
+        protected synchronized void handleOnDestroy() {
+            try { if (stream != null) stream.close(); } catch (IOException ignored) {}
+            stream = null;
+        }
+    }
+
     @CapacitorPlugin(name = "ReadingKeys")
     public static class ReadingKeys extends Plugin {
         @PluginMethod
@@ -34,6 +105,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle state) {
         registerPlugin(ReadingKeys.class);
+        registerPlugin(LibraryExport.class);
         super.onCreate(state);
         if (bridge != null) {
             WebView web = bridge.getWebView();

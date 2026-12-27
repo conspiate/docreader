@@ -64,6 +64,17 @@ const Store = (() => {
       const all = await asReq(os('readonly').getAll());
       return all.sort((a, b) => (b.lastOpened || b.addedAt) - (a.lastOpened || a.addedAt));
     },
+    // 整批新增在同一个事务内提交。用 add 避免覆盖预览之后新增的文档。
+    addBatch(docs) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('docs', 'readwrite');
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(new Error('书库合并失败，请检查剩余空间后重试'));
+        const store = tx.objectStore('docs');
+        try { for (const doc of docs) store.add(doc); }
+        catch (e) { tx.abort(); reject(e); }
+      });
+    },
     get(id) { return asReq(os('readonly').get(id)); },
     put(doc) { return asReq(os('readwrite').put(doc)); },
     del(id) { return asReq(os('readwrite').delete(id)); },

@@ -186,6 +186,9 @@ const PdfView = (() => {
   function syncDark() { if (pdf) applyInvert(); }
 
   function close() {
+    if (saveT && doc && pdf) Store.setPos(doc.id, { pdfScroll: scrollY, pdfPage: cur, progress: cur / pdf.numPages });
+    clearTimeout(saveT);
+    saveT = 0;
     if (io) { io.disconnect(); io = null; }
     if (pdf) { try { pdf.destroy(); } catch (e) {} }
     pdf = null; doc = null;

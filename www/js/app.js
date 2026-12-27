@@ -150,6 +150,7 @@ const App = (() => {
   /* ---------- 书库 ---------- */
   async function refreshLibrary() {
     const docs = await Store.list();
+    $('book-count').textContent = '共 ' + docs.length + ' 份文档';
     els.list.innerHTML = '';
     docs.forEach(d => {
       const pos = Store.pos(d.id) || {};
@@ -416,6 +417,7 @@ const App = (() => {
     window.addEventListener('dragover', e => e.preventDefault());
     window.addEventListener('drop', e => {
       e.preventDefault();
+      if ($('backup-panel').open) return;
       if (e.dataTransfer && e.dataTransfer.files.length) importFiles(Array.from(e.dataTransfer.files));
     });
 
@@ -431,6 +433,7 @@ const App = (() => {
       }
     });
 
+    Backup.init(refreshLibrary);
     Focus.init();
     Paging.init();
     onSettings('init');
