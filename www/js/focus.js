@@ -33,8 +33,8 @@ const Focus = (() => {
       schedule(e.clientX, e.clientY);
     }, { passive: true });
 
-    // 底层内部横向滚动（宽表格 / 代码块）时，同步上层副本的滚动位置，
-    // 否则清晰带里露出的是上层错位文字，滚动区域会显得模糊
+    // 底层内部横向滚动（宽表格 / 代码块）时，立即镜像到上层副本；
+    // 100ms 兜底轮询覆盖设备上事件不触发的情况
     base.addEventListener('scroll', () => {
       if (kind !== 'text') return;
       syncScrollables();
@@ -85,8 +85,12 @@ const Focus = (() => {
     return matchMedia('(hover:hover) and (pointer:fine)').matches ? 'hover' : 'fixed';
   }
 
-  /* ---- 需要横向滚动一致的区域：宽表格容器与代码块 ---- */
+  /* ---- 需要横向滚动一致的区域：宽表格容器与代码块 ----
+     上层副本的真滚动容器被 CSS 改为 overflow-x:hidden，这里用 transform
+     把内容平移 -scrollLeft 来镜像底层的横向滚动位置：
+     transform 必然触发重绘，不依赖设备的 scroll 事件或 scrollLeft 生效 */
   const SCROLL_SEL = '.tbl-wrap, pre';
+  let lastSL = [];
 
   function syncScrollables() {
     if (!base || !layer) return;
@@ -94,8 +98,22 @@ const Focus = (() => {
     const ls = layer.querySelectorAll(SCROLL_SEL);
     const n = Math.min(bs.length, ls.length);
     for (let i = 0; i < n; i++) {
-      if (ls[i].scrollLeft !== bs[i].scrollLeft) ls[i].scrollLeft = bs[i].scrollLeft;
+      const sl = bs[i].scrollLeft;
+      if (lastSL[i] === sl) continue;
+      lastSL[i] = sl;
+      const inner = ls[i].firstElementChild;
+      if (inner) inner.style.transform = sl ? 'translateX(' + (-sl) + 'px)' : '';
     }
+  }
+
+  /* 兜底轮询：即使设备的 scroll 事件不冒泡/不触发，也能在一帧内跟上 */
+  let pollTimer = 0;
+  function startPoll() {
+    if (pollTimer) return;
+    pollTimer = setInterval(() => { if (kind === 'text') syncScrollables(); }, 100);
+  }
+  function stopPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
   }
 
   /* ---- 正文内容变化后，同步上层副本 ---- */
@@ -104,6 +122,7 @@ const Focus = (() => {
     if (kind !== 'text') return;
     const md = document.getElementById('md-content');
     if (md) layer.innerHTML = md.innerHTML;
+    lastSL = [];               // 副本是全新节点，强制重新镜像
     syncScrollables();
   }
 
@@ -128,7 +147,9 @@ const Focus = (() => {
           : eff === 'blur' ? String(Math.max(0.2, 1 - s.focusDim * 0.6))
           : '';
         syncLayer();
+        startPoll();
       } else {
+        stopPoll();
         base.style.opacity = '';
         layer.style.webkitMaskImage = 'none';
         layer.style.maskImage = 'none';
@@ -249,7 +270,9 @@ const Focus = (() => {
     return null;
   }
 
-  /* ---- 指针落在表格单元格内时，返回整行 <tr> 的矩形 ---- */
+  /* ---- 指针落在表格单元格内时，返回整行 <tr> 的矩形 ----
+     取底层 <tr> 与上层副本对应 <tr> 的纵向并集：
+     即使副本因换行差异更高，也保证整行清晰 */
   function getRowRect(x, y) {
     try {
       let node = null;
@@ -269,7 +292,21 @@ const Focus = (() => {
       if (!tr) return null;
       const rct = tr.getBoundingClientRect();
       if (rct.height < 3 || rct.height > innerHeight * 0.85) return null;
-      return rct;
+
+      let top = rct.top, bottom = rct.bottom;
+      if (layer) {
+        const trs = base.querySelectorAll('tr');
+        const idx = Array.prototype.indexOf.call(trs, tr);
+        const ltr = layer.querySelectorAll('tr')[idx];
+        if (ltr) {
+          const lr = ltr.getBoundingClientRect();
+          top = Math.min(top, lr.top);
+          bottom = Math.max(bottom, lr.bottom);
+        }
+      }
+      const h = bottom - top;
+      if (h > innerHeight * 0.85) return null;
+      return { top, height: h };
     } catch (e) { return null; }
   }
 
