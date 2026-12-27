@@ -170,13 +170,20 @@ const Focus = (() => {
     const expand = 1.5;
 
     let h, t;
-    const rc = snap ? getLineRect(x, y) : null;
-    if (rc && rc.height >= 3 && rc.height <= lh * 3) {
-      h = rc.height * lines * expand;
-      t = rc.top + rc.height / 2 - h / 2;
+    // 表格内：清晰带覆盖整个 <tr> 行（含所有换行与单元格），避免半行清半行糊
+    const rr = snap ? getRowRect(x, y) : null;
+    if (rr) {
+      h = rr.height + 4;
+      t = rr.top - 2;
     } else {
-      h = lh * lines * expand;
-      t = y - h / 2;
+      const rc = snap ? getLineRect(x, y) : null;
+      if (rc && rc.height >= 3 && rc.height <= lh * 3) {
+        h = rc.height * lines * expand;
+        t = rc.top + rc.height / 2 - h / 2;
+      } else {
+        h = lh * lines * expand;
+        t = y - h / 2;
+      }
     }
     if (t < clampTop) t = clampTop;
     if (t + h > clampBot) {
@@ -241,6 +248,31 @@ const Focus = (() => {
     } catch (e) { /* 忽略 */ }
     return null;
   }
+
+  /* ---- 指针落在表格单元格内时，返回整行 <tr> 的矩形 ---- */
+  function getRowRect(x, y) {
+    try {
+      let node = null;
+      if (document.caretRangeFromPoint) {
+        const r = document.caretRangeFromPoint(x, y);
+        node = r && r.startContainer;
+      } else if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        node = p && p.offsetNode;
+      }
+      if (!node) return null;
+      const el = node.nodeType === 1 ? node : node.parentElement;
+      if (!el || !el.closest) return null;
+      const cell = el.closest('td,th');
+      if (!cell || !base.contains(cell)) return null;
+      const tr = cell.closest('tr');
+      if (!tr) return null;
+      const rct = tr.getBoundingClientRect();
+      if (rct.height < 3 || rct.height > innerHeight * 0.85) return null;
+      return rct;
+    } catch (e) { return null; }
+  }
+
   function pickRect(range, y) {
     if (!range) return null;
     const rects = range.getClientRects();
