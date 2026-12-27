@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+*.log
+
+# 以下内容由云端/本地构建时自动生成，不进仓库
+android/
+www/js/lib/pdfjs/cmaps/
+www/js/lib/pdfjs/standard_fonts/
+*.apk
+*.keystore
+*.jks
+www/js/lib/markdown-it.min.js

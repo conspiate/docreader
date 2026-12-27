@@ -3,7 +3,7 @@
    主题令牌：light（白底黑字）/ sepia（米黄护眼）/ dark（黑底白字）
    ========================================================== */
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-html,body{ margin:0; padding:0; }
+html,body{ margin:0; padding:0; overflow-x:hidden; }
 :root{
   --topbar-h:52px;
   --radius:10px;

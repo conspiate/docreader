@@ -151,6 +151,15 @@ const MD = (() => {
 
   /* ---------- 渲染后处理：安全 / 本地图片占位 / 标题锚点 ---------- */
   function postprocess(el) {
+    // 让 Markdown 和内嵌 HTML 表格在栏内滚动，聚焦副本才能同步横向位移。
+    el.querySelectorAll('table').forEach(table => {
+      if (table.parentElement.classList.contains('tbl-wrap')) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'tbl-wrap';
+      table.before(wrap);
+      wrap.appendChild(table);
+    });
+
     // 移除事件属性（innerHTML 不会执行 script，但内联 on* 仍需清理）
     el.querySelectorAll('*').forEach(n => {
       for (const a of Array.from(n.attributes)) {
