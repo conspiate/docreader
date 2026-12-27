@@ -1,6 +1,6 @@
 {
   "name": "docreader",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "文档阅读器 · 论文 PDF / Markdown / TXT 本地阅读（仿生阅读 · 行聚焦 · 三主题）",
   "scripts": {

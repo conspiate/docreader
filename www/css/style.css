@@ -102,7 +102,7 @@ button{ font-family:inherit; }
 .txt-btn{ font-size:16px; font-weight:700; }
 .page-label{ color:var(--fg2); font-size:12.5px; padding:0 4px; white-space:nowrap; }
 
-/* ---------- 正文阅读（双层文字架构） ---------- */
+/* ---------- 正文阅读（单层正文） ---------- */
 #view-reader{ padding-top:calc(var(--topbar-h) + env(safe-area-inset-top)); }
 .reader-col{ max-width:var(--cw); margin:0 auto; position:relative; }
 .reader-pad{
@@ -112,22 +112,10 @@ button{ font-family:inherit; }
 }
 #reader-dual.txt-mode .reader-pad{ white-space:pre-wrap; }
 
-/* 行聚焦·文字级实现：底层（reader-base）整体淡化/模糊，
-   上层（layer-focus）是同一份内容的副本，用带羽化的蒙版只露出当前行，
-   并加描边模拟加粗加深。两层几何完全一致，蒙版切换不引起排版变化。 */
-#reader-dual.lf-dim #reader-base{ opacity:.45; }
-#reader-dual.lf-blur #reader-base{ filter:blur(2.2px); opacity:.72; }
-/* 模糊模式：聚焦层加与页面同色的底，盖住底层模糊墨迹透出，
-   保证清晰带内的文字完全锐利 */
-#reader-dual.lf-blur #layer-focus{ background:var(--bg); }
-/* 只加粗模式：周围文字完全不动，仅当前行描边加深 */
-#reader-dual.lf-bold #layer-focus{ -webkit-text-stroke:.65px currentColor; }
-#layer-focus{
-  position:absolute; inset:0; pointer-events:none; visibility:hidden;
-  color:var(--fg);
-  -webkit-text-stroke:.4px currentColor;
+/* 只改变原文字形的绘制，不改变字宽或换行。 */
+::highlight(reader-focus){
+  text-shadow:-.35px 0 currentColor, .35px 0 currentColor;
 }
-#reader-dual.lf-on #layer-focus{ visibility:visible; }
 
 .reader-pad h1,.reader-pad h2,.reader-pad h3,.reader-pad h4{
   line-height:1.4; margin:1.35em 0 .6em; scroll-margin-top:calc(var(--topbar-h) + env(safe-area-inset-top) + 16px);
@@ -161,11 +149,6 @@ button{ font-family:inherit; }
 .reader-pad table{ border-collapse:collapse; width:100%; font-size:.92em; }
 .reader-pad th,.reader-pad td{ border:1px solid var(--border); padding:7px 10px; text-align:left; }
 .reader-pad th{ background:var(--code-bg); font-weight:600; }
-/* 行聚焦·上层副本：滚动区域不真滚动，改用 transform 镜像底层滚动位置，
-   避免 WebView 上 scroll 事件/scrollLeft 赋值不生效导致清晰带错位 */
-#reader-dual.lf-on #layer-focus .tbl-wrap{ overflow-x:hidden; }
-#reader-dual.lf-on #layer-focus pre{ overflow-x:hidden; }
-#reader-dual.lf-on #layer-focus pre code{ display:block; }
 .reader-pad .img-ph{
   border:1px dashed var(--border); border-radius:8px; color:var(--fg2);
   font-size:.85em; padding:14px; text-align:center; margin:.8em 0;
@@ -301,3 +284,19 @@ input[type="range"]{ flex:1; max-width:52%; accent-color:var(--accent); }
 #view-reader::before, #view-pdf::before,
 #view-reader::after, #view-pdf::after{ content:''; display:block; height:var(--before,0px); }
 #view-reader::after, #view-pdf::after{ height:var(--after,0px); }
+
+/* 正文只保留一份。聚焦带内镂空，外围覆盖主题背景色，模糊仅采样可见区。 */
+#focus-overlay.text-focus > div{ display:none; }
+#focus-overlay.text-focus::before{
+  content:''; position:absolute; inset:0;
+  background:var(--bg); opacity:var(--shade);
+  -webkit-mask-image:var(--outside); mask-image:var(--outside);
+}
+#focus-overlay.text-focus.fo-blur::before{
+  background:transparent; opacity:1;
+  -webkit-backdrop-filter:blur(2.2px); backdrop-filter:blur(2.2px);
+}
+#focus-overlay.text-focus.fo-blur::after{
+  content:''; position:absolute; inset:0; background:var(--bg); opacity:var(--shade);
+  -webkit-mask-image:var(--outside); mask-image:var(--outside);
+}

@@ -1,18 +1,9 @@
-/* ==========================================================
-   focus.js — 行聚焦（文字级实现）
-   Markdown/TXT 视图（双层文字方案，不罩遮罩）：
-     - 底层 #reader-base：同一份内容，整体淡化（或模糊）
-     - 上层 #layer-focus：内容副本，加描边（模拟加粗加深），
-       用「带羽化渐变的蒙版」只露出当前视觉行，边缘平滑过渡
-     - 两层几何完全一致，蒙版移动不引起任何排版变化
-   PDF 视图（固定版式，无法重排文字）：
-     - 保留遮罩带方案，但边缘羽化加宽（PDF 文字级聚焦待 M2 文本层）
-   交互：hover 悬停 / drag 拖动(右缘细条+点按) / fixed 固定带 / auto
-   ========================================================== */
-
+/* 行聚焦始终使用原文坐标。文字视图只绘制外围遮罩或原文高亮，PDF 使用独立遮罩。 */
 const Focus = (() => {
   let overlay, foTop, foBand, foBottom, strip;
-  let dual, base, layer;
+  let base;
+  const canHighlight = !!window.CSS?.highlights && !!window.Highlight;
+  const highlightName = 'reader-focus';
   let active = false;
   let kind = 'off';            // off | text | overlay
   let raf = 0;
@@ -24,25 +15,15 @@ const Focus = (() => {
     foBand = document.getElementById('fo-band');
     foBottom = document.getElementById('fo-bottom');
     strip = document.getElementById('band-strip');
-    dual = document.getElementById('reader-dual');
     base = document.getElementById('reader-base');
-    layer = document.getElementById('layer-focus');
+    base.addEventListener('load', realign, true);
+    document.fonts?.addEventListener('loadingdone', realign);
+    if (window.ResizeObserver) new ResizeObserver(realign).observe(base);
 
     window.addEventListener('pointermove', e => {
       if (!active || effMode() !== 'hover' || e.pointerType !== 'mouse') return;
       schedule(e.clientX, e.clientY);
     }, { passive: true });
-
-    // 只同步正在横滑的元素。触摸期间补查当前容器，兼容漏报滚动的 WebView。
-    base.addEventListener('scroll', e => mirror(e.target), true);
-    base.addEventListener('touchstart', e => {
-      stopPoll();
-      const target = e.target.closest(SCROLL_SEL);
-      if (kind === 'text' && target) pollTimer = setInterval(() => mirror(target), 100);
-    }, { passive: true });
-    for (const name of ['touchend', 'touchcancel']) {
-      base.addEventListener(name, stopPoll, { passive: true });
-    }
 
     // 手机：右缘细条拖动
     const onStrip = e => {
@@ -89,36 +70,8 @@ const Focus = (() => {
     return matchMedia('(hover:hover) and (pointer:fine)').matches ? 'hover' : 'fixed';
   }
 
-  /* ---- 需要横向滚动一致的区域：宽表格容器与代码块 ----
-     上层副本的真滚动容器被 CSS 改为 overflow-x:hidden，这里用 transform
-     把内容平移 -scrollLeft 来镜像底层的横向滚动位置：
-     transform 必然触发重绘，不依赖设备的 scroll 事件或 scrollLeft 生效 */
-  const SCROLL_SEL = '.tbl-wrap, pre';
-  let mirrors = new WeakMap(), rows = new WeakMap(), pollTimer = 0;
-  function stopPoll() {
-    clearInterval(pollTimer);
-    pollTimer = 0;
-  }
-  function mirror(el) {
-    const inner = mirrors.get(el);
-    if (!inner) return;
-    const x = el.scrollLeft;
-    inner.style.transform = x ? 'translateX(' + (-x) + 'px)' : '';
-  }
-
-  function syncLayer() {
-    if (kind !== 'text') return;
-    stopPoll();
-    layer.innerHTML = document.getElementById('md-content').innerHTML;
-    rows = new WeakMap();
-    mirrors = new WeakMap();
-    const copies = layer.querySelectorAll('tr');
-    base.querySelectorAll('tr').forEach((row, i) => rows.set(row, copies[i]));
-    const targets = layer.querySelectorAll(SCROLL_SEL);
-    base.querySelectorAll(SCROLL_SEL).forEach((el, i) => {
-      mirrors.set(el, targets[i]?.firstElementChild);
-      mirror(el);
-    });
+  function realign() {
+    if (kind === 'text') schedule(lastX || innerWidth / 2, anchor());
   }
 
   function anchor() {
@@ -131,36 +84,18 @@ const Focus = (() => {
     if (!overlay) return;
     const s = Settings.get();
     const view = (window.App && App.currentView) ? App.currentView() : 'library';
-    bandTop = null;
-    const oldKind = kind;
+    if (canHighlight) CSS.highlights.delete(highlightName);
     kind = s.focus ? (view === 'reader' ? 'text' : view === 'pdf' ? 'overlay' : 'off') : 'off';
     active = kind !== 'off';
 
-    // 双层文字层状态
-    if (dual && base && layer) {
-      const eff = s.focusEffect;
-      dual.classList.toggle('lf-on', kind === 'text');
-      dual.classList.toggle('lf-dim', kind === 'text' && eff === 'dim');
-      dual.classList.toggle('lf-blur', kind === 'text' && eff === 'blur');
-      dual.classList.toggle('lf-bold', kind === 'text' && eff === 'bold');
-      if (kind === 'text') {
-        // 只加粗模式：底层完全不动；淡化/模糊模式按深度处理底层
-        base.style.opacity = eff === 'dim' ? String(Math.max(0.08, 1 - s.focusDim))
-          : eff === 'blur' ? String(Math.max(0.2, 1 - s.focusDim * 0.6))
-          : '';
-        if (oldKind !== 'text') syncLayer();
-      } else {
-        stopPoll();
-        if (oldKind === 'text') layer.replaceChildren();
-        base.style.opacity = '';
-        layer.style.webkitMaskImage = 'none';
-        layer.style.maskImage = 'none';
-      }
-    }
-
-    // PDF 遮罩状态
-    overlay.classList.toggle('on', kind === 'overlay');
+    const text = kind === 'text';
+    const bold = text && s.focusEffect === 'bold' && canHighlight;
+    overlay.classList.toggle('on', active && !bold);
+    overlay.classList.toggle('text-focus', text);
     overlay.classList.toggle('fo-blur', s.focusEffect === 'blur');
+    const depth = s.focusEffect === 'bold' ? 0.18 :
+      s.focusEffect === 'blur' ? s.focusDim * 0.6 : s.focusDim;
+    overlay.style.setProperty('--shade', String(depth));
 
     const coarse = matchMedia('(hover:none)').matches;
     strip.style.display = (active && coarse && effMode() === 'drag') ? 'block' : 'none';
@@ -171,9 +106,6 @@ const Focus = (() => {
         : m === 'hover' ? (lastY || innerHeight * 0.4)
         : innerHeight * 0.45;
       schedule(innerWidth / 2, y);
-    } else if (layer) {
-      layer.style.webkitMaskImage = 'none';
-      layer.style.maskImage = 'none';
     }
   }
 
@@ -215,30 +147,39 @@ const Focus = (() => {
       t = clampBot - h;
     }
 
-    if (kind === 'text') drawTextBand(t, h);
+    if (kind === 'text') drawTextBand(t, h, s, rr);
     else drawOverlayBand(t, h, s);
   }
 
-  /* ---- 文字级：上层蒙版只露当前行，边缘羽化渐变 ---- */
-  let bandTop, bandHeight;
-  function drawTextBand(t, h) {
-    const rect = dual.getBoundingClientRect();
-    const top = Math.round(t - rect.top);
-    h = Math.ceil(h);
-    // 同一视觉行随文档滚动时，相对正文的位置不变，无需重写蒙版。
-    if (bandTop === top && bandHeight === h) return;
-    bandTop = top;
-    bandHeight = h;
-    const fade = Math.max(16, Math.min(48, h * 0.9));
-    // 将绘制范围限制在当前行及羽化边缘。
-    const clip = 'inset(' + (top - fade) + 'px 0 calc(100% - ' + (top + h + fade) + 'px) 0)';
-    layer.style.clipPath = clip;
-    const g = 'linear-gradient(to bottom,'
-      + ` rgba(0,0,0,0) 0px, rgba(0,0,0,0) ${top - fade}px,`
-      + ` rgba(0,0,0,1) ${top}px, rgba(0,0,0,1) ${top + h}px,`
-      + ` rgba(0,0,0,0) ${top + h + fade}px, rgba(0,0,0,0) 100%)`;
-    if ('maskImage' in layer.style) layer.style.maskImage = g;
-    else layer.style.webkitMaskImage = g;
+  function drawTextBand(t, h, s, row) {
+    if (s.focusEffect === 'bold' && canHighlight) {
+      const range = document.createRange();
+      if (row) {
+        range.selectNodeContents(row.element);
+      } else {
+        // 用正文左右边缘的插入点选取可见行，保留仿生加粗和行内代码的原始排版。
+        const rect = base.getBoundingClientRect();
+        // 按行中心取点，避免羽化区跨过相邻行的插入点边界。
+        const count = Math.max(1, Math.round(s.focusBandLines));
+        const center = t + h / 2;
+        const step = s.fontSize * s.lineHeight;
+        const start = caret(rect.left + 1, Math.max(topLimit() + 1, center - Math.floor((count - 1) / 2) * step));
+        const end = caret(rect.right - 1, Math.min(innerHeight - 1, center + Math.floor(count / 2) * step));
+        if (!start || !end || !base.contains(start.startContainer) || !base.contains(end.startContainer)) {
+          CSS.highlights.delete(highlightName);
+          return;
+        }
+        const [first, last] = start.compareBoundaryPoints(Range.START_TO_START, end) <= 0 ?
+          [start, end] : [end, start];
+        range.setStart(first.startContainer, first.startOffset);
+        range.setEnd(last.startContainer, last.startOffset);
+      }
+      CSS.highlights.set(highlightName, new Highlight(range));
+      return;
+    }
+    const fade = Math.max(12, Math.min(36, h * 0.7));
+    const mask = `linear-gradient(#000 ${t - fade}px, transparent ${t}px, transparent ${t + h}px, #000 ${t + h + fade}px)`;
+    overlay.style.setProperty('--outside', mask);
   }
 
   /* ---- PDF：遮罩带（保留，边缘羽化加宽） ---- */
@@ -274,34 +215,14 @@ const Focus = (() => {
     return range;
   }
 
-  /* ---- 指针落在表格单元格内时，返回整行 <tr> 的矩形 ----
-     取底层 <tr> 与上层副本对应 <tr> 的纵向并集：
-     即使副本因换行差异更高，也保证整行清晰 */
+  // 表格内始终按原始行的完整高度聚焦，包括横向视口之外的单元格。
   function getRowRect(node) {
-    try {
-      if (!node) return null;
-      const el = node.nodeType === 1 ? node : node.parentElement;
-      if (!el || !el.closest) return null;
-      const cell = el.closest('td,th');
-      if (!cell || !base.contains(cell)) return null;
-      const tr = cell.closest('tr');
-      if (!tr) return null;
-      const rct = tr.getBoundingClientRect();
-      if (rct.height < 3 || rct.height > innerHeight * 0.85) return null;
-
-      let top = rct.top, bottom = rct.bottom;
-      if (layer) {
-        const ltr = rows.get(tr);
-        if (ltr) {
-          const lr = ltr.getBoundingClientRect();
-          top = Math.min(top, lr.top);
-          bottom = Math.max(bottom, lr.bottom);
-        }
-      }
-      const h = bottom - top;
-      if (h > innerHeight * 0.85) return null;
-      return { top, height: h };
-    } catch (e) { return null; }
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const row = el?.closest('tr');
+    if (!row || !base.contains(row)) return null;
+    const r = row.getBoundingClientRect();
+    if (r.height < 3 || r.height > innerHeight * 0.85) return null;
+    return { top: r.top, height: r.height, element: row };
   }
 
   function pickRect(range, y) {
@@ -317,5 +238,5 @@ const Focus = (() => {
     return best;
   }
 
-  return { init, refresh, syncLayer, anchor };
+  return { init, refresh, realign, anchor };
 })();

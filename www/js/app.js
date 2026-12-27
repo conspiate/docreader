@@ -76,7 +76,7 @@ const App = (() => {
     buildOutline();
     Paging.invalidate();
     Paging.sync();
-    Focus.syncLayer();
+    Focus.realign();
   }
   function rerender() {
     const y = scrollY;

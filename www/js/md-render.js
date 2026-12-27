@@ -151,7 +151,7 @@ const MD = (() => {
 
   /* ---------- 渲染后处理：安全 / 本地图片占位 / 标题锚点 ---------- */
   function postprocess(el) {
-    // 让 Markdown 和内嵌 HTML 表格在栏内滚动，聚焦副本才能同步横向位移。
+    // 让 Markdown 和内嵌 HTML 表格在栏内滚动，避免撑宽整页。
     el.querySelectorAll('table').forEach(table => {
       if (table.parentElement.classList.contains('tbl-wrap')) return;
       const wrap = document.createElement('div');
