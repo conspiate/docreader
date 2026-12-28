@@ -76,6 +76,19 @@ const Store = (() => {
         catch (e) { tx.abort(); reject(e); }
       });
     },
+    // 在同一事务中读取最新记录再更改标签，避免覆盖刚保存的笔记和进度。
+    setTags(id,tags) {
+      return new Promise((resolve,reject)=>{
+        const store=os('readwrite'), tx=store.transaction;
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(new Error('无法保存标签，文档可能已被删除'));
+        const rq=store.get(id);
+        rq.onsuccess=()=>{
+          if(!rq.result){tx.abort();return;}
+          store.put({...rq.result,tags});
+        };
+      });
+    },
     get(id) { return asReq(os('readonly').get(id)); },
     put(doc) { return asReq(os('readwrite').put(doc)); },
     del(id) { return asReq(os('readwrite').delete(id)); },

@@ -64,7 +64,7 @@ const App = (() => {
   /* ---------- Markdown / TXT 渲染 ---------- */
   function renderArticle() {
     const dual = document.getElementById('reader-dual');
-    if (current?.type === 'epub') {
+    if (['epub','doc','docx'].includes(current?.type)) {
       dual.classList.remove('txt-mode');
       els.content.innerHTML = currentText;
     } else if (current && current.type === 'txt') {
@@ -101,7 +101,10 @@ const App = (() => {
     const d = await Store.get(id);
     if (!d) return;
     let text = d.content || '';
-    if (d.type === 'epub') {
+    if (d.type === 'doc'||d.type === 'docx') {
+      try { text = parsed || await WordReader.parse(d.data); }
+      catch { toast('无法读取 Word 正文，请检查格式和加密状态');return; }
+    } else if (d.type === 'epub') {
       try { text = parsed || await Epub.parse(d.data); }
       catch { toast('无法读取该 EPUB，请检查文件和系统 WebView');return; }
     }
@@ -163,48 +166,8 @@ const App = (() => {
   }, { passive: true });
 
   /* ---------- 书库 ---------- */
-  let recent = false;
   async function refreshLibrary() {
-    let docs = await Store.list();
-    $('read-total').textContent = '累计阅读 ' + Pace.label(docs.reduce((sum,d)=>sum+Pace.total(d.id),0));
-    if (recent) docs = docs.filter(d => d.lastOpened).sort((a,b) => b.lastOpened - a.lastOpened);
-    $('history').textContent = recent ? '全部文档' : '最近阅读';
-    $('book-count').textContent = '共 ' + docs.length + ' 份文档';
-    els.list.innerHTML = '';
-    docs.forEach(d => {
-      const pos = Store.pos(d.id) || {};
-      const pct = Math.round((pos.progress || 0) * 100);
-      const item = document.createElement('div');
-      item.className = 'doc-item';
-      item.innerHTML = `
-        <div class="doc-main">
-          <div class="doc-title">${escHtml(d.title)}</div>
-          <div class="doc-meta">
-            <span class="badge ${d.type}">${d.type.toUpperCase()}</span>
-            <span>${fmtSize(d.size)}</span>
-            ${Pace.total(d.id)>0?'<span>阅读 '+Pace.label(Pace.total(d.id))+'</span>':''}
-            <span>${fmtRel(d.lastOpened || d.addedAt)}</span>
-            ${pct > 0 ? `<span class="prog"><i style="width:${pct}%"></i></span><span>读到 ${pct}%</span>` : '<span>未读</span>'}
-          </div>
-        </div>
-        <button class="del-btn" type="button" title="删除">
-          <svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 1 13h8l1-13M10 11v6m4-6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>`;
-      item.querySelector('.del-btn').addEventListener('click', async e => {
-        e.stopPropagation();
-        if (confirm(`删除《${d.title}》？`)) {
-          await Store.del(d.id);
-          Store.clearPos(d.id);
-          localStorage.removeItem(Pace.key(d.id));
-          refreshLibrary();
-          toast('已删除');
-        }
-      });
-      item.addEventListener('click', () => openDoc(d.id));
-      els.list.appendChild(item);
-    });
-    els.empty.hidden = docs.length > 0 || recent;
-    if (recent && !docs.length) els.list.textContent = '暂无阅读记录';
+    await Shelf.refresh();
   }
 
   /* ---------- 导入 ---------- */
@@ -216,7 +179,7 @@ const App = (() => {
       let type = null;
       if (['md', 'markdown'].includes(ext)) type = 'md';
       else if (ext === 'txt') type = 'txt';
-      else if (ext === 'pdf' || ext === 'epub') type = ext;
+      else if (['pdf','epub','doc','docx'].includes(ext)) type = ext;
       if (!type) { toast('暂不支持该格式：' + f.name); continue; }
       if (type === 'pdf' && !window.pdfjsLib) { toast('PDF 组件未加载，暂无法打开 PDF'); continue; }
       const doc = {
@@ -225,7 +188,12 @@ const App = (() => {
         addedAt: Date.now(), lastOpened: 0
       };
       let candidate = null;
-      if (type === 'epub') {
+      if (type === 'doc' || type === 'docx') {
+        try {
+          doc.data = await f.arrayBuffer();
+          candidate = await WordReader.parse(doc.data);
+        } catch { toast('Word 文档已损坏、加密或格式不支持');continue; }
+      } else if (type === 'epub') {
         try {
           doc.data = await f.arrayBuffer();
           candidate = await Epub.parse(doc.data);
@@ -246,7 +214,7 @@ const App = (() => {
       title: name, type, size: payload.length || payload.byteLength,
       addedAt: Date.now(), lastOpened: 0
     };
-    if (type === 'pdf' || type === 'epub') doc.data = payload; else doc.content = payload;
+    if (['pdf','epub','doc','docx'].includes(type)) doc.data = payload; else doc.content = payload;
     await Store.put(doc);
     await refreshLibrary();
     await openDoc(doc.id);
@@ -366,7 +334,7 @@ const App = (() => {
     '',
     '## 怎么用',
     '',
-    '1. 在书库页点「导入」，选择 `.epub` / `.md` / `.txt` / `.pdf` 文件（支持多选、支持拖拽）。',
+    '1. 在书库页点「导入」，选择 Word / `.epub` / `.md` / `.txt` / `.pdf` 文件（支持多选、支持拖拽）。',
     '2. 阅读页顶部按钮：**目录、仿生 B、行聚焦、主题切换、设置**。',
     '3. 行聚焦的三种玩法：',
     '   - **电脑（默认）**：鼠标指到哪一行，哪一行清晰；',
@@ -374,6 +342,10 @@ const App = (() => {
     '   - **手机·拖动**：在设置里把「聚焦交互」改为「拖动」，用屏幕右缘的细条上下拖，或直接点按正文任意位置。',
     '4. 行聚焦的「聚焦效果」三选一：**淡化**（周围变淡）、**模糊**（周围变糊）、**只加粗**（只加深当前行，周围完全不动）；清晰带宽度 1/2/3 三档，实际高度约为档位 × 1.5 行。',
     '5. 顶部「B」按钮一键开关仿生阅读；强度在设置里可调（轻/标准/强）。',
+    '',
+    '## 整理书架',
+    '',
+    '点文档旁的「⋯」添加或选择多个标签。点分区标题可折叠，右上方切换网格或详细列表。Word 文件离线提取正文，旧版 DOC 不保留原版式。',
     '',
     '## 阅读工具',
     '',
@@ -457,7 +429,7 @@ const App = (() => {
     window.addEventListener('dragover', e => e.preventDefault());
     window.addEventListener('drop', e => {
       e.preventDefault();
-      if ($('backup-panel').open) return;
+      if ($('backup-panel').open || $('tag-editor').open) return;
       if (e.dataTransfer && e.dataTransfer.files.length) importFiles(Array.from(e.dataTransfer.files));
     });
 
@@ -473,7 +445,7 @@ const App = (() => {
       }
     });
 
-    $('history').onclick = () => { recent = !recent; refreshLibrary(); };
+    Shelf.init(openDoc,toast,fmtSize,fmtRel);
     ReadingTools.init(() => current, closeSheets, toast);
     Backup.init(refreshLibrary);
     Pace.init();

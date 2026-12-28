@@ -30,7 +30,7 @@ const Epub = (() => {
       files.set(name,pos);
       pos+=46+size+u16(pos+30)+u16(pos+32);
     }
-    return async name=>{
+    const get=async name=>{
       const p=files.get(name);
       check(p!==undefined && !(u16(p+8)&1));
       const method=u16(p+10), bytes=u32(p+20), size=u32(p+24), local=u32(p+42);
@@ -57,6 +57,8 @@ const Epub = (() => {
       check(offset===size);
       return verified(result,u32(p+16));
     };
+    get.has=name=>files.has(name);
+    return get;
   }
   function resolve(base,href){
     check(href && !/^(?:[a-z]+:|\/|\\)/i.test(href));
@@ -148,5 +150,5 @@ const Epub = (() => {
     check(count>0);
     return output.innerHTML;
   }
-  return {parse};
+  return {parse,archive};
 })();

@@ -4,7 +4,7 @@ const Backup = (() => {
   const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8', { fatal: true });
   const digest = async data => new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   const hash = async data => Array.from(await digest(data), n => n.toString(16).padStart(2, '0')).join('');
-  const payload = doc => ['epub','pdf'].includes(doc.type) ? doc.data : encoder.encode(doc.content);
+  const payload = doc => ['epub','pdf','doc','docx'].includes(doc.type) ? doc.data : encoder.encode(doc.content);
   const maxHeader = 16 * 1024 * 1024;
   const check = ok => { if (!ok) throw new Error('文件损坏或格式不支持，请选择完整的 DocReader 备份'); };
   let busy = false, plan = null;
@@ -15,12 +15,12 @@ const Backup = (() => {
     for (const doc of docs) {
       const { id, title, type, addedAt, lastOpened } = doc;
       const data = payload(doc);
-      items.push({ id, title, type, addedAt, lastOpened, pos: Store.pos(id),
+      items.push({ id, title, type, tags:doc.tags||[], addedAt, lastOpened, pos: Store.pos(id),
         readMs: Pace.total(id), columns: !!doc.columns, notes: doc.notes || [], marks: doc.marks || [], length: data.byteLength, hash: await hash(data) });
       parts.push(data);
     }
     const header = encoder.encode(JSON.stringify({
-      format: 'DocReader/1', time: Date.now(), settings: Settings.get(), items
+      format: 'DocReader/1', time: Date.now(), settings: Settings.get(), layout: localStorage.getItem('dr.shelf.layout') || 'list', items
     }));
     if (header.length > maxHeader) throw new Error('备份清单过大，无法导出');
     const size = new DataView(new ArrayBuffer(4));
@@ -103,7 +103,7 @@ const Backup = (() => {
     let offset = 36 + length;
     for (const item of meta.items) {
       const { title, type, addedAt, lastOpened, pos, length, hash: sum } = item;
-      check(typeof title === 'string' && title.length <= 4096 && ['md','txt','pdf','epub'].includes(type));
+      check(typeof title === 'string' && title.length <= 4096 && ['md','txt','pdf','epub','doc','docx'].includes(type));
       check(Number.isSafeInteger(addedAt) && Number.isSafeInteger(lastOpened));
       check(Number.isSafeInteger(length) && length >= 0 && offset + length <= file.size);
       const data = await file.slice(offset, offset + length).arrayBuffer();
@@ -117,6 +117,10 @@ const Backup = (() => {
       while (ids.has(id)) id = crypto.randomUUID();
       ids.add(id);
       const doc = { id, title, type, addedAt, lastOpened, size: length };
+      if(item.tags!=null){
+        check(Array.isArray(item.tags)&&item.tags.length<=24&&item.tags.every(t=>typeof t==='string'&&t.trim().length&&t.length<=32));
+        doc.tags=[...new Set(item.tags.map(t=>t.trim()))];
+      }
       if(type==='pdf')doc.columns=item.columns===true;
       if (item.notes != null) {
         check(Array.isArray(item.notes));
@@ -140,7 +144,8 @@ const Backup = (() => {
         positions.push([Pace.key(id),String(item.readMs)]);
       }
       if(type==='epub')await Epub.parse(data);
-      if (type === 'pdf' || type === 'epub') doc.data = data;
+      if(type==='doc'||type==='docx')await WordReader.parse(data);
+      if (['pdf','epub','doc','docx'].includes(type)) doc.data = data;
       else doc.content = decoder.decode(data);
       if (pos) {
         const restored = {};
@@ -154,7 +159,8 @@ const Backup = (() => {
       docs.push(doc);
     }
     check(offset === file.size);
-    plan = { docs, positions, settings };
+    const layout=['list','grid'].includes(meta.layout)?meta.layout:null;
+    plan = { docs, positions, settings, layout };
     $('summary').textContent = new Date(meta.time).toLocaleString() + '\n备份中共有 ' + meta.items.length +
       ' 份文档，将新增 ' + docs.length + ' 份，跳过 ' + (meta.items.length - docs.length) +
       ' 份重复文档。\n现有文档和进度保持不变，同名但内容不同的文档会分别保留。';
@@ -165,9 +171,10 @@ const Backup = (() => {
   }
 
   async function apply(refresh) {
-    const { docs, positions, settings } = plan;
+    const { docs, positions, settings, layout } = plan;
     const prefs = $('prefs').checked;
     const updates = positions.slice();
+    if (prefs && layout) updates.push(['dr.shelf.layout',layout]);
     if (prefs) updates.push(['dr.settings.v1', JSON.stringify(settings)]);
     const previous = updates.map(([k]) => [k, localStorage.getItem(k)]);
     try {
